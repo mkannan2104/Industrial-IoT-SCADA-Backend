@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import {
   MAX_MQTT_PAYLOAD_BYTES,
   heartbeatPayloadSchema,
@@ -24,8 +24,6 @@ export interface InboundMessage {
  */
 @Injectable()
 export class MqttMessageHandler {
-  private readonly logger = new Logger(MqttMessageHandler.name);
-
   constructor(private readonly ingestion: TelemetryIngestionService) {}
 
   async handle(msg: InboundMessage): Promise<IngestResult | undefined> {
@@ -37,18 +35,16 @@ export class MqttMessageHandler {
     const json = this.parseJson(msg.payload);
     const addr = { plantCode: route.plantCode, gatewayCode: route.gatewayCode };
 
-    switch (route.kind) {
-      case 'telemetry': {
-        const payload = this.validate(telemetryPayloadSchema, json);
-        return this.ingestion.ingestTelemetry({ ...addr, deviceCode: route.deviceCode }, payload, 'mqtt', msg.receivedAt);
-      }
-      case 'heartbeat':
-        await this.ingestion.ingestHeartbeat(addr, this.validate(heartbeatPayloadSchema, json), msg.receivedAt);
-        return undefined;
-      case 'status':
-        await this.ingestion.ingestStatus(addr, this.validate(statusPayloadSchema, json), msg.retain, msg.receivedAt);
-        return undefined;
+    if (route.kind === 'telemetry') {
+      const payload = this.validate(telemetryPayloadSchema, json);
+      return this.ingestion.ingestTelemetry({ ...addr, deviceCode: route.deviceCode }, payload, 'mqtt', msg.receivedAt);
     }
+    if (route.kind === 'heartbeat') {
+      await this.ingestion.ingestHeartbeat(addr, this.validate(heartbeatPayloadSchema, json), msg.receivedAt);
+    } else {
+      await this.ingestion.ingestStatus(addr, this.validate(statusPayloadSchema, json), msg.retain, msg.receivedAt);
+    }
+    return undefined;
   }
 
   private parseJson(payload: Buffer): unknown {

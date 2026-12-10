@@ -1,5 +1,5 @@
 import { ArgumentsHost, Catch, HttpException, HttpStatus, Logger, type ExceptionFilter } from '@nestjs/common';
-import type { ThrottlerException } from '@nestjs/throttler';
+import { ThrottlerException } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
 import type { ApiErrorBody } from '@industrix/contracts';
 import { Prisma } from '../../generated/prisma/client.js';
@@ -33,7 +33,7 @@ export class ApiExceptionFilter implements ExceptionFilter {
     const res = ctx.getResponse<Response>();
     const req = ctx.getRequest<Request & { id?: string }>();
     const { status, body } = this.toResponse(exception);
-    body.error.requestId = req.id ? String(req.id) : undefined;
+    body.error.requestId = req.id;
 
     if (status >= 500) {
       this.logger.error(
@@ -65,7 +65,7 @@ export class ApiExceptionFilter implements ExceptionFilter {
           message = m;
         }
       }
-      const code = (exception as ThrottlerException).name === 'ThrottlerException' ? 'RATE_LIMITED' : (STATUS_CODES[status] ?? 'HTTP_ERROR');
+      const code = exception instanceof ThrottlerException ? 'RATE_LIMITED' : (STATUS_CODES[status] ?? 'HTTP_ERROR');
       return { status, body: { error: { code, message, details } } };
     }
     if (exception instanceof Prisma.PrismaClientKnownRequestError) {

@@ -1,6 +1,7 @@
 import type { GatewayDto } from '@industrix/contracts';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { iso } from '../../common/http/pagination.js';
+import { displayValue, jsonObject, stringRecord } from '../../common/utils/json.js';
 
 export const gatewayInclude = {
   plant: { select: { id: true, code: true, name: true } },
@@ -23,7 +24,7 @@ export function toGatewayDto(g: GatewayRow, defaultTimeoutSeconds: number): Gate
     statusChangedAt: iso(g.statusChangedAt),
     offlineTimeoutSeconds: g.offlineTimeoutSeconds,
     effectiveOfflineTimeoutSeconds: g.offlineTimeoutSeconds ?? defaultTimeoutSeconds,
-    metadata: { ...((g.metadata ?? {}) as Record<string, string>), ...reportedAsMetadata(g.reported) },
+    metadata: { ...stringRecord(g.metadata), ...reportedAsMetadata(g.reported) },
     credentialsIssuedAt: g.credentialsIssuedAt.toISOString(),
     deviceCount: g._count.devices,
     createdAt: g.createdAt.toISOString(),
@@ -33,10 +34,9 @@ export function toGatewayDto(g: GatewayRow, defaultTimeoutSeconds: number): Gate
 
 /** Values the gateway reports in heartbeats are surfaced as read-only metadata (prefixed "reported."). */
 function reportedAsMetadata(reported: Prisma.JsonValue): Record<string, string> {
-  if (!reported || typeof reported !== 'object' || Array.isArray(reported)) return {};
   return Object.fromEntries(
-    Object.entries(reported)
+    Object.entries(jsonObject(reported))
       .filter(([, v]) => v !== null && v !== undefined)
-      .map(([k, v]) => [`reported.${k}`, String(v)]),
+      .map(([k, v]) => [`reported.${k}`, displayValue(v)]),
   );
 }

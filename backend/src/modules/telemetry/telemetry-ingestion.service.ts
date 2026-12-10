@@ -3,7 +3,6 @@ import type { HeartbeatPayload, IngestResult, StatusPayload, TelemetryPayload } 
 import { APP_CONFIG } from '../../config/config.module.js';
 import type { AppConfig } from '../../config/app-config.js';
 import { DomainEventBus } from '../../common/events/domain-events.js';
-import type { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
 import { DeviceHealthService } from '../device-health/device-health.service.js';
 import { IngestionRegistryService, type DeviceContext, type GatewayContext } from './ingestion-registry.service.js';
@@ -88,7 +87,7 @@ export class TelemetryIngestionService {
     if (payload.firmwareVersion) reported.firmwareVersion = payload.firmwareVersion;
     if (payload.uptimeSeconds !== undefined) reported.uptimeSeconds = payload.uptimeSeconds;
     if (Object.keys(reported).length > 0) {
-      await this.prisma.gateway.update({ where: { id: gateway.id }, data: { reported: reported as Prisma.InputJsonValue } });
+      await this.prisma.gateway.update({ where: { id: gateway.id }, data: { reported } });
     }
   }
 

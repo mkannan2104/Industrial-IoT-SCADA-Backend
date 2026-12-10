@@ -1,4 +1,5 @@
 import { VersioningType, type INestApplication } from '@nestjs/common';
+import { NestApplicationContextOptions } from '@nestjs/common/interfaces/nest-application-context-options.interface.js';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
@@ -12,9 +13,9 @@ import { ConfiguredIoAdapter } from './modules/realtime/socket-io.adapter.js';
 
 /** Builds and configures the application (shared by main.ts and the end-to-end tests). */
 export async function createApp(config: AppConfig, opts: { bufferLogs?: boolean } = {}): Promise<INestApplication> {
-  const app = await NestFactory.create<NestExpressApplication>(AppModule.forRoot(config), {
-    bufferLogs: opts.bufferLogs ?? true,
-  });
+  // Buffer framework logs until the structured logger is attached.
+  const options = Object.assign(new NestApplicationContextOptions(), { bufferLogs: opts.bufferLogs ?? true });
+  const app = await NestFactory.create<NestExpressApplication>(AppModule.forRoot(config), options);
   app.useLogger(app.get(Logger));
   app.set('trust proxy', config.http.trustProxyHops);
   app.disable('x-powered-by');

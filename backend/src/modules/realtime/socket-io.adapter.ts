@@ -12,14 +12,15 @@ export class ConfiguredIoAdapter extends IoAdapter {
   }
 
   override createIOServer(port: number | undefined, options?: ServerOptions): Server {
-    const configured: Partial<ServerOptions> = {
+    // Nest always passes the gateway options object; it is optional only in the base signature.
+    if (!options) throw new Error('Socket.IO server options are required');
+    return super.createIOServer(port, {
       ...options,
       cors: { origin: this.corsOrigins, credentials: false },
       // Clients only send small control messages.
       maxHttpBufferSize: 16 * 1024,
       pingInterval: 20_000,
       pingTimeout: 20_000,
-    };
-    return super.createIOServer(port, configured as ServerOptions);
+    });
   }
 }

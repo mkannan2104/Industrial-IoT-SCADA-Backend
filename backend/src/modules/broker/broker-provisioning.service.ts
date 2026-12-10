@@ -5,7 +5,7 @@ import { topics } from '@industrix/contracts';
 import { APP_CONFIG } from '../../config/config.module.js';
 import type { AppConfig } from '../../config/app-config.js';
 import { Errors } from '../../common/http/app-exception.js';
-import { DYNSEC_RESPONSE_TOPIC, DYNSEC_TOPIC, gatewayRoleName, type DynsecCommand, type DynsecResponse } from './dynsec.js';
+import { DYNSEC_RESPONSE_TOPIC, DYNSEC_TOPIC, dynsecResponsesSchema, gatewayRoleName, type DynsecCommand, type DynsecResponse } from './dynsec.js';
 
 const COMMAND_TIMEOUT_MS = 5_000;
 const MAX_PENDING = 256;
@@ -127,14 +127,19 @@ export class BrokerProvisioningService implements OnModuleInit, OnModuleDestroy 
   }
 
   private handleResponses(payload: Buffer): void {
-    let parsed: { responses?: DynsecResponse[] };
+    let raw: unknown;
     try {
-      parsed = JSON.parse(payload.toString('utf8')) as { responses?: DynsecResponse[] };
+      raw = JSON.parse(payload.toString('utf8'));
     } catch (err) {
       this.logger.error({ err }, 'Unparseable dynamic-security response');
       return;
     }
-    for (const r of parsed.responses ?? []) {
+    const parsed = dynsecResponsesSchema.safeParse(raw);
+    if (!parsed.success) {
+      this.logger.error({ issues: parsed.error.issues.slice(0, 3) }, 'Unexpected dynamic-security response shape');
+      return;
+    }
+    for (const r of parsed.data.responses) {
       const p = r.correlationData ? this.pending.get(r.correlationData) : undefined;
       if (!p) continue;
       clearTimeout(p.timer);

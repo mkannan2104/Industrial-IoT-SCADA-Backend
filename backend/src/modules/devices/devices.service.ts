@@ -9,6 +9,7 @@ import { iso, pageArgs, paginated } from '../../common/http/pagination.js';
 import type { RequestMeta } from '../../common/http/request-context.js';
 import { DomainEventBus } from '../../common/events/domain-events.js';
 import type { Prisma } from '../../generated/prisma/client.js';
+import { primitiveRecord } from '../../common/utils/json.js';
 import { AuditService, diffFields } from '../audit/audit.service.js';
 import { PlantAccessService } from '../access/plant-access.service.js';
 import type { AuthenticatedUser } from '../auth/authenticated-user.js';
@@ -41,7 +42,7 @@ export class DevicesService {
     manufacturer: d.manufacturer,
     model: d.model,
     serialNumber: d.serialNumber,
-    protocolConfig: (d.protocolConfig ?? {}) as Record<string, string | number | boolean>,
+    protocolConfig: primitiveRecord(d.protocolConfig),
     gateway: d.gateway,
     plant: d.plant,
     status: d.status,
@@ -129,7 +130,7 @@ export class DevicesService {
     const before = await this.prisma.device.findUnique({ where: { id } });
     if (!before) throw Errors.notFound('Device');
     await this.prisma.$transaction(async (tx) => {
-      await tx.device.update({ where: { id }, data: input as Prisma.DeviceUpdateInput });
+      await tx.device.update({ where: { id }, data: input });
       await this.audit.record(
         { action: 'DEVICE_UPDATED', entityType: 'DEVICE', entityId: id, plantId: before.plantId, actorId: actor.id, meta, details: diffFields(before, input) },
         tx,

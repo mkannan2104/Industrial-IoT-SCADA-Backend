@@ -77,7 +77,7 @@ export class TelemetryQueryService {
           const truncated = rows.length > RAW_POINT_LIMIT;
           const points = rows
             .slice(0, RAW_POINT_LIMIT)
-            .reverse()
+            .toReversed()
             .map((r) => ({ t: r.time.toISOString(), v: r.value, q: r.quality }));
           return { ...base, points, truncated };
         }

@@ -1,4 +1,3 @@
-import 'reflect-metadata';
 import { buildConfig, ConfigValidationError } from './config/app-config.js';
 import { loadEnvFiles } from './config/load-env.js';
 import { createApp } from './bootstrap.js';
