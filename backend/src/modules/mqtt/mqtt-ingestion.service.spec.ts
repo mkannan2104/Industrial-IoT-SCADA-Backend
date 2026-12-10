@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { unitConfig } from '../../../test/support/unit-config.js';
 import { MessageRejectedError } from '../telemetry/ingestion-errors.js';
 import { IngestionStatsService } from '../telemetry/ingestion-stats.service.js';
-import type { MqttMessageHandler } from './mqtt-message-handler.js';
+import { stub } from '../../../test/support/doubles.js';
+import { MqttMessageHandler } from './mqtt-message-handler.js';
 import { MqttIngestionService } from './mqtt-ingestion.service.js';
 
 const msg = { topic: 'industrix/v1/PA/GW-1/EM-1/telemetry', payload: Buffer.from('{}'), retain: false, receivedAt: new Date() };
@@ -15,17 +16,17 @@ describe('MqttIngestionService.process (worker error handling)', () => {
   });
   afterEach(() => vi.useRealTimers());
 
-  const make = (handle: ReturnType<typeof vi.fn>) =>
-    new MqttIngestionService({ handle } as unknown as MqttMessageHandler, stats, unitConfig({ MQTT_INGESTION_ENABLED: 'false' }));
+  type Handle = MqttMessageHandler['handle'];
+  const make = (handle: Handle) => new MqttIngestionService(stub(MqttMessageHandler, { handle }), stats, unitConfig({ MQTT_INGESTION_ENABLED: 'false' }));
 
   it('acknowledges successfully processed messages', async () => {
-    const svc = make(vi.fn().mockResolvedValue({ accepted: 2, duplicates: 1, rejected: [] }));
+    const svc = make(vi.fn<Handle>().mockResolvedValue({ accepted: 2, duplicates: 1, rejected: [] }));
     await expect(svc.process(msg)).resolves.toBe(true);
     expect(stats.snapshot().readings).toEqual({ accepted: 2, duplicates: 1, rejected: 0 });
   });
 
   it('acknowledges permanently rejected messages without retrying', async () => {
-    const handle = vi.fn().mockRejectedValue(new MessageRejectedError('UNKNOWN_DEVICE', 'nope'));
+    const handle = vi.fn<Handle>().mockRejectedValue(new MessageRejectedError('UNKNOWN_DEVICE', 'nope'));
     const svc = make(handle);
     await expect(svc.process(msg)).resolves.toBe(true);
     expect(handle).toHaveBeenCalledTimes(1);
@@ -34,7 +35,7 @@ describe('MqttIngestionService.process (worker error handling)', () => {
 
   it('retries transient failures with backoff until processing succeeds', async () => {
     const handle = vi
-      .fn()
+      .fn<Handle>()
       .mockRejectedValueOnce(new Error('database unavailable'))
       .mockRejectedValueOnce(new Error('database unavailable'))
       .mockResolvedValue({ accepted: 1, duplicates: 0, rejected: [] });
@@ -47,7 +48,7 @@ describe('MqttIngestionService.process (worker error handling)', () => {
   });
 
   it('stops retrying on shutdown and leaves the message unacknowledged', async () => {
-    const handle = vi.fn().mockRejectedValue(new Error('database unavailable'));
+    const handle = vi.fn<Handle>().mockRejectedValue(new Error('database unavailable'));
     const svc = make(handle);
     const result = svc.process(msg);
     await vi.advanceTimersByTimeAsync(10);

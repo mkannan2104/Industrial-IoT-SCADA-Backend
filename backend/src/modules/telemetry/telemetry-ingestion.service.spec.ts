@@ -1,11 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { DomainEventBus } from '../../common/events/domain-events.js';
 import { unitConfig } from '../../../test/support/unit-config.js';
-import type { DeviceHealthService } from '../device-health/device-health.service.js';
-import type { PrismaService } from '../../common/prisma/prisma.service.js';
-import type { GatewayContext, IngestionRegistryService } from './ingestion-registry.service.js';
+import { stub } from '../../../test/support/doubles.js';
+import type { DomainEvents } from '../../common/events/domain-events.js';
+import { DeviceHealthService } from '../device-health/device-health.service.js';
+import { PrismaService } from '../../common/prisma/prisma.service.js';
+import { IngestionRegistryService, type GatewayContext } from './ingestion-registry.service.js';
 import { MessageRejectedError } from './ingestion-errors.js';
-import type { TelemetryRepository } from './telemetry.repository.js';
+import { TelemetryRepository } from './telemetry.repository.js';
 import { TelemetryIngestionService } from './telemetry-ingestion.service.js';
 
 const gateway = (over: Partial<GatewayContext> = {}): GatewayContext => ({
@@ -32,22 +34,19 @@ const gateway = (over: Partial<GatewayContext> = {}): GatewayContext => ({
 });
 
 function setup(ctx: GatewayContext | null, inserted: number) {
-  const registry = { get: vi.fn().mockResolvedValue(ctx) };
-  const repository = {
-    insertReadings: vi.fn().mockImplementation((rows: { tagId: string; time: Date; value: number; quality: string }[]) => Promise.resolve(rows.slice(0, inserted))),
+  const registry = stub(IngestionRegistryService, { get: vi.fn<IngestionRegistryService['get']>().mockResolvedValue(ctx) });
+  const repository = stub(TelemetryRepository, {
+    insertReadings: vi.fn<TelemetryRepository['insertReadings']>((rows) => Promise.resolve(rows.slice(0, inserted))),
+  });
+  const health = {
+    recordActivity: vi.fn<DeviceHealthService['recordActivity']>().mockResolvedValue(undefined),
+    markDevicesOffline: vi.fn<DeviceHealthService['markDevicesOffline']>().mockResolvedValue(undefined),
+    markGatewayOffline: vi.fn<DeviceHealthService['markGatewayOffline']>().mockResolvedValue(undefined),
   };
-  const health = { recordActivity: vi.fn().mockResolvedValue(undefined), markDevicesOffline: vi.fn(), markGatewayOffline: vi.fn() };
   const events = new DomainEventBus();
-  const persisted = vi.fn();
+  const persisted = vi.fn<(e: DomainEvents['telemetry.persisted']) => void>();
   events.on('telemetry.persisted', persisted);
-  const svc = new TelemetryIngestionService(
-    registry as unknown as IngestionRegistryService,
-    repository as unknown as TelemetryRepository,
-    health as unknown as DeviceHealthService,
-    events,
-    {} as PrismaService,
-    unitConfig(),
-  );
+  const svc = new TelemetryIngestionService(registry, repository, stub(DeviceHealthService, health), events, stub(PrismaService), unitConfig());
   return { svc, repository, health, persisted };
 }
 

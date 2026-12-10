@@ -1,12 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
-import { DomainEventBus } from './domain-events.js';
+import { DomainEventBus, type DomainEvents } from './domain-events.js';
+
+type Handler = (e: DomainEvents['config.changed']) => void;
 
 const event = { entity: 'TAG' as const, id: 't', plantId: 'p', gatewayId: null };
 
 describe('DomainEventBus', () => {
   it('isolates failing handlers from the producer and other handlers', async () => {
     const bus = new DomainEventBus();
-    const ok = vi.fn();
+    const ok = vi.fn<Handler>();
     bus.on('config.changed', () => {
       throw new Error('sync failure');
     });
@@ -19,7 +21,7 @@ describe('DomainEventBus', () => {
 
   it('supports unsubscribing', () => {
     const bus = new DomainEventBus();
-    const h = vi.fn();
+    const h = vi.fn<Handler>();
     const off = bus.on('config.changed', h);
     off();
     bus.emit('config.changed', event);

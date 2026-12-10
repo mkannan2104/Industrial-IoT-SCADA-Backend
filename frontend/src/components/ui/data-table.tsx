@@ -7,7 +7,7 @@ import { Skeleton } from './states';
 
 export interface Column<T> {
   key: string;
-  header: string;
+  header: ReactNode;
   cell: (row: T) => ReactNode;
   /** Present when the column can be sorted server-side. */
   sortKey?: string;
@@ -86,7 +86,7 @@ export function DataTable<T>({ columns, rows, rowKey, loading, sort, onSortChang
                 <tr
                   key={rowKey(row)}
                   onClick={onRowClick ? () => onRowClick(row) : undefined}
-                  onKeyDown={onRowClick ? (e) => e.key === 'Enter' && onRowClick(row) : undefined}
+                  onKeyDown={onRowClick ? (e) => e.key === 'Enter' && e.target === e.currentTarget && onRowClick(row) : undefined}
                   tabIndex={onRowClick ? 0 : undefined}
                   className={cn('border-b border-border last:border-b-0', onRowClick && 'cursor-pointer hover:bg-surface-muted focus-visible:bg-surface-muted')}
                 >

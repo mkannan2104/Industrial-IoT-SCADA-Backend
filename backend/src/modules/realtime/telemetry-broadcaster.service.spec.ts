@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DomainEventBus } from '../../common/events/domain-events.js';
 import { unitConfig } from '../../../test/support/unit-config.js';
-import { TelemetryBroadcasterService } from './telemetry-broadcaster.service.js';
+import { TelemetryBroadcasterService, type FlushSink as Sink } from './telemetry-broadcaster.service.js';
 
 const reading = (tagId: string, iso: string, value: number) => ({
   tagId,
@@ -20,7 +20,7 @@ describe('TelemetryBroadcasterService', () => {
     const bus = new DomainEventBus();
     svc = new TelemetryBroadcasterService(bus, unitConfig());
     svc.onModuleInit();
-    const sink = vi.fn();
+    const sink = vi.fn<Sink>();
     svc.setSink(sink);
 
     bus.emit('telemetry.persisted', { plantId: 'p1', readings: [reading('t1', '2026-01-01T00:00:01Z', 1), reading('t2', '2026-01-01T00:00:01Z', 5)] });
@@ -46,7 +46,7 @@ describe('TelemetryBroadcasterService', () => {
     const bus = new DomainEventBus();
     svc = new TelemetryBroadcasterService(bus, unitConfig());
     svc.onModuleInit();
-    const sink = vi.fn().mockImplementationOnce(() => {
+    const sink = vi.fn<Sink>().mockImplementationOnce(() => {
       throw new Error('boom');
     });
     svc.setSink(sink);

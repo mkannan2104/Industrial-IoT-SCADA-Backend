@@ -1,0 +1,157 @@
+'use client';
+
+import { useQuery } from '@tanstack/react-query';
+import Link from 'next/link';
+import { useState } from 'react';
+import { ChartLine, Pencil, Plus } from 'lucide-react';
+import type { DeviceDto, LatestReadingDto, TagDto } from '@industrix/contracts';
+import { PageContainer, PageHeader } from '@/components/layout/page';
+import { Button, buttonClasses } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { DescriptionList } from '@/components/ui/description-list';
+import { EmptyState, ErrorState, LoadingState, NotFound } from '@/components/ui/states';
+import { StatusBadge } from '@/components/ui/status-badge';
+import { Tabs } from '@/components/ui/tabs';
+import { usePlantRooms } from '@/hooks/use-realtime';
+import { useCan } from '@/hooks/use-session';
+import { api } from '@/lib/api';
+import { ApiError } from '@/lib/api-error';
+import { formatDateTime, formatDuration } from '@/lib/format';
+import { qk } from '@/lib/query-keys';
+import { ActivationButton } from '../shared/activation-button';
+import { ConnectivityEvents } from '../shared/connectivity-events';
+import { DEVICE_TYPE_LABELS, PROTOCOL_LABELS } from '../shared/labels';
+import { LastSeen } from '../shared/last-seen';
+import { TagFormModal } from '../tags/tag-form';
+import { TagsTable } from '../tags/tags-table';
+import { LatestValuesGrid } from '../telemetry/latest-values';
+import { DeviceFormModal } from './device-form';
+
+function DeviceTags({ device, canManage }: { device: DeviceDto; canManage: boolean }) {
+  const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState<TagDto | null>(null);
+  const params = { deviceId: device.id, pageSize: 500, sortBy: 'key' };
+  const q = useQuery({ queryKey: qk.tags.list(params), queryFn: ({ signal }) => api.list<TagDto>('/tags', params, signal) });
+  if (q.isError) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />;
+  return (
+    <>
+      {canManage && (
+        <div className="flex justify-end border-b border-border px-4 py-2.5">
+          <Button size="sm" icon={<Plus className="size-3.5" />} onClick={() => setCreating(true)}>Add tag</Button>
+        </div>
+      )}
+      <TagsTable
+        rows={q.data?.data}
+        loading={q.isLoading}
+        showDevice={false}
+        canManage={canManage}
+        onEdit={setEditing}
+        empty={<EmptyState title="No tags defined" description="Define a tag for every value this device's gateway publishes." />}
+      />
+      {canManage && (
+        <>
+          <TagFormModal open={creating} onOpenChange={setCreating} defaultDeviceId={device.id} />
+          <TagFormModal open={!!editing} onOpenChange={(o) => !o && setEditing(null)} tag={editing ?? undefined} />
+        </>
+      )}
+    </>
+  );
+}
+
+function DeviceLatest({ deviceId }: { deviceId: string }) {
+  const params = { deviceId };
+  const q = useQuery({ queryKey: qk.latest(params), queryFn: ({ signal }) => api.get<LatestReadingDto[]>('/telemetry/latest', params, signal) });
+  if (q.isError) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />;
+  if (!q.data) return <LoadingState label="Loading latest values" />;
+  if (q.data.length === 0) return <EmptyState title="No active tags" description="Latest values appear once tags are defined and the gateway reports them." />;
+  return <LatestValuesGrid readings={q.data} />;
+}
+
+export function DeviceDetail({ id }: { id: string }) {
+  const canManage = useCan('devices:manage');
+  const [editing, setEditing] = useState(false);
+  const q = useQuery({ queryKey: qk.devices.detail(id), queryFn: ({ signal }) => api.get<DeviceDto>(`/devices/${id}`, undefined, signal) });
+  usePlantRooms(q.data ? [q.data.plant.id] : []);
+
+  if (q.isError) {
+    if (q.error instanceof ApiError && (q.error.status === 404 || q.error.status === 403)) {
+      return <PageContainer><NotFound title="Device not found" description="It may not exist or you may not have access to its plant." action={<Link href="/devices" className={buttonClasses()}>Back to devices</Link>} /></PageContainer>;
+    }
+    return <PageContainer><ErrorState error={q.error} onRetry={() => void q.refetch()} /></PageContainer>;
+  }
+  if (!q.data) return <PageContainer><LoadingState label="Loading device" /></PageContainer>;
+  const d = q.data;
+  const config = Object.entries(d.protocolConfig).sort(([a], [b]) => a.localeCompare(b));
+
+  return (
+    <PageContainer>
+      <PageHeader
+        title={d.name}
+        breadcrumbs={[{ label: 'Devices', href: '/devices' }, { label: d.code }]}
+        meta={<><StatusBadge kind="connectivity" value={d.status} /><StatusBadge kind="active" value={d.isActive} /></>}
+        actions={
+          <>
+            <Link href={`/monitoring?plantId=${d.plant.id}&deviceId=${d.id}`} className={buttonClasses()}>
+              <ChartLine className="size-3.5" aria-hidden /> Monitor
+            </Link>
+            {canManage && <Button icon={<Pencil className="size-3.5" />} onClick={() => setEditing(true)}>Edit</Button>}
+            {canManage && <ActivationButton resource="devices" id={d.id} isActive={d.isActive} name={d.name} invalidate={[qk.devices.root, qk.gateways.root, ['telemetry'], ['dashboard']]} />}
+          </>
+        }
+      />
+      <div className="flex flex-col gap-5">
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+          <Card title="Status">
+            <DescriptionList
+              columns={1}
+              items={[
+                { label: 'Connectivity', value: <StatusBadge kind="connectivity" value={d.status} /> },
+                { label: 'Last seen', value: <LastSeen at={d.lastSeenAt} /> },
+                { label: 'Status since', value: formatDateTime(d.statusChangedAt) },
+                { label: 'Offline after', value: `${formatDuration(d.effectiveOfflineTimeoutSeconds)}${d.offlineTimeoutSeconds == null ? ' (default)' : ''}` },
+              ]}
+            />
+          </Card>
+          <Card title="Details" className="lg:col-span-2">
+            <DescriptionList
+              items={[
+                { label: 'Code', value: <span className="font-mono">{d.code}</span> },
+                { label: 'Type', value: DEVICE_TYPE_LABELS[d.type] },
+                { label: 'Protocol', value: PROTOCOL_LABELS[d.protocol] },
+                { label: 'Gateway', value: <Link className="text-accent hover:underline" href={`/gateways/${d.gateway.id}`}>{d.gateway.code} — {d.gateway.name}</Link> },
+                { label: 'Plant', value: <Link className="text-accent hover:underline" href={`/plants/${d.plant.id}`}>{d.plant.name}</Link> },
+                { label: 'Manufacturer', value: d.manufacturer ?? '—' },
+                { label: 'Model', value: d.model ?? '—' },
+                { label: 'Serial number', value: d.serialNumber ?? '—' },
+                { label: 'Description', value: d.description ?? '—' },
+              ]}
+            />
+          </Card>
+        </div>
+        <Card title="Latest values" description="Snapshot plus live updates. Values turn stale after three missed polls or when the device goes offline.">
+          <DeviceLatest deviceId={d.id} />
+        </Card>
+        <Card bodyClassName="p-0">
+          <Tabs
+            tabs={[
+              { value: 'tags', label: `Tags (${d.tagCount})`, content: <DeviceTags device={d} canManage={canManage} /> },
+              {
+                value: 'protocol',
+                label: 'Protocol settings',
+                content: config.length === 0 ? (
+                  <EmptyState title="No protocol settings" description="Addressing such as host, port or unit id can be stored for the gateway configuration." />
+                ) : (
+                  <div className="p-4">
+                    <DescriptionList items={config.map(([k, v]) => ({ label: k, value: <span className="font-mono text-sm">{String(v)}</span> }))} />
+                  </div>
+                ),
+              },
+              { value: 'events', label: 'Connectivity', content: <ConnectivityEvents filter={{ deviceId: d.id }} /> },
+            ]}
+          />
+        </Card>
+      </div>
+      {canManage && <DeviceFormModal open={editing} onOpenChange={setEditing} device={d} />}
+    </PageContainer>
+  );
+}

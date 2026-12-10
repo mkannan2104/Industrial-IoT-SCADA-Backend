@@ -1,22 +1,24 @@
 import { describe, expect, it, vi } from 'vitest';
 import { MAX_MQTT_PAYLOAD_BYTES } from '@industrix/contracts';
 import { MessageRejectedError } from '../telemetry/ingestion-errors.js';
-import type { TelemetryIngestionService } from '../telemetry/telemetry-ingestion.service.js';
+import { stub } from '../../../test/support/doubles.js';
+import { TelemetryIngestionService } from '../telemetry/telemetry-ingestion.service.js';
 import { MqttMessageHandler } from './mqtt-message-handler.js';
+
+const msg = (topic: string, payload: unknown, retain = false) => ({
+  topic,
+  payload: Buffer.from(typeof payload === 'string' ? payload : JSON.stringify(payload)),
+  retain,
+  receivedAt: new Date('2026-12-10T10:00:00Z'),
+});
 
 function setup() {
   const ingestion = {
-    ingestTelemetry: vi.fn().mockResolvedValue({ accepted: 1, duplicates: 0, rejected: [] }),
-    ingestHeartbeat: vi.fn().mockResolvedValue(undefined),
-    ingestStatus: vi.fn().mockResolvedValue(undefined),
+    ingestTelemetry: vi.fn<TelemetryIngestionService['ingestTelemetry']>().mockResolvedValue({ accepted: 1, duplicates: 0, rejected: [] }),
+    ingestHeartbeat: vi.fn<TelemetryIngestionService['ingestHeartbeat']>().mockResolvedValue(undefined),
+    ingestStatus: vi.fn<TelemetryIngestionService['ingestStatus']>().mockResolvedValue(undefined),
   };
-  const handler = new MqttMessageHandler(ingestion as unknown as TelemetryIngestionService);
-  const msg = (topic: string, payload: unknown, retain = false) => ({
-    topic,
-    payload: Buffer.from(typeof payload === 'string' ? payload : JSON.stringify(payload)),
-    retain,
-    receivedAt: new Date('2026-12-10T10:00:00Z'),
-  });
+  const handler = new MqttMessageHandler(stub(TelemetryIngestionService, ingestion));
   return { ingestion, handler, msg };
 }
 

@@ -69,6 +69,7 @@ export function GatewayDetail({ id }: { id: string }) {
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
           <Card title="Status" className="lg:col-span-1">
             <DescriptionList
+              columns={1}
               items={[
                 { label: 'Connectivity', value: <StatusBadge kind="connectivity" value={g.status} /> },
                 { label: 'Last seen', value: <LastSeen at={g.lastSeenAt} /> },

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { captureError } from '../../../test/support/doubles.js';
 import { AppException } from '../../common/http/app-exception.js';
 import { PlantAccessService } from './plant-access.service.js';
 import type { AuthenticatedUser } from '../auth/authenticated-user.js';
@@ -21,12 +22,8 @@ describe('PlantAccessService', () => {
   });
 
   it('rejects explicit requests for other plants with 403', () => {
-    try {
-      access.scope(operator, 'p2');
-      expect.unreachable();
-    } catch (err) {
-      expect(err).toBeInstanceOf(AppException);
-      expect((err as AppException).getStatus()).toBe(403);
-    }
+    const err = captureError(() => access.scope(operator, 'p2'));
+    expect(err).toBeInstanceOf(AppException);
+    expect(err instanceof AppException ? err.getStatus() : null).toBe(403);
   });
 });

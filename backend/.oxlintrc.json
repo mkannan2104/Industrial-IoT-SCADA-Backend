@@ -38,6 +38,22 @@
           "_sum"
         ]
       }
+    ],
+    "vitest/expect-expect": [
+      "error",
+      {
+        "assertFunctionNames": [
+          "expect",
+          "t.**.expect",
+          "*.expect"
+        ]
+      }
+    ],
+    "vitest/valid-expect": [
+      "error",
+      {
+        "maxArgs": 2
+      }
     ]
   },
   "env": {

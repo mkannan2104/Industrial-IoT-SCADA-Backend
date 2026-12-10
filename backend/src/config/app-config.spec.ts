@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { captureError } from '../../test/support/doubles.js';
 import { buildConfig, ConfigValidationError } from './app-config.js';
 
 const base = {
@@ -19,17 +20,13 @@ describe('buildConfig', () => {
   });
 
   it('lists every invalid variable without echoing values', () => {
-    try {
-      buildConfig({ ...base, JWT_ACCESS_SECRET: 'short-secret', MQTT_URL: 'http://nope', PORT: '99999' });
-      expect.unreachable();
-    } catch (err) {
-      expect(err).toBeInstanceOf(ConfigValidationError);
-      const issues = (err as ConfigValidationError).issues.join('\n');
-      expect(issues).toContain('JWT_ACCESS_SECRET');
-      expect(issues).toContain('MQTT_URL');
-      expect(issues).toContain('PORT');
-      expect(issues).not.toContain('short-secret');
-    }
+    const err = captureError(() => buildConfig({ ...base, JWT_ACCESS_SECRET: 'short-secret', MQTT_URL: 'http://nope', PORT: '99999' }));
+    expect(err).toBeInstanceOf(ConfigValidationError);
+    const issues = err instanceof ConfigValidationError ? err.issues.join('\n') : '';
+    expect(issues).toContain('JWT_ACCESS_SECRET');
+    expect(issues).toContain('MQTT_URL');
+    expect(issues).toContain('PORT');
+    expect(issues).not.toContain('short-secret');
   });
 
   it('refuses the example secret in production', () => {
