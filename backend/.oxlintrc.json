@@ -1,0 +1,26 @@
+{
+  "$schema": "../node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "oxc", "import", "vitest"],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "warn"
+  },
+  "rules": {
+    "typescript/no-floating-promises": "error",
+    "typescript/no-misused-promises": "error",
+    "typescript/await-thenable": "error",
+    "typescript/no-explicit-any": "error",
+    "no-empty": "error",
+    "no-console": "error",
+    "import/no-cycle": "error",
+    "unicorn/no-array-sort": "off"
+  },
+  "env": { "node": true },
+  "ignorePatterns": ["src/generated/**", "dist/**"],
+  "overrides": [
+    {
+      "files": ["src/cli/**/*.ts"],
+      "rules": { "no-console": "off" }
+    }
+  ]
+}

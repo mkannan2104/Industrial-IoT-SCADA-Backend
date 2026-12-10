@@ -1,0 +1,40 @@
+# Ephemeral infrastructure for integration and end-to-end tests (tmpfs, non-default ports).
+name: industrix-test
+
+services:
+  timescaledb-test:
+    image: timescale/timescaledb:latest-pg17
+    environment:
+      POSTGRES_USER: industrix
+      POSTGRES_PASSWORD: industrix-test
+      POSTGRES_DB: industrix_test
+      TIMESCALEDB_TELEMETRY: "off"
+    ports:
+      - "127.0.0.1:55432:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U industrix -d industrix_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  mosquitto-test:
+    image: eclipse-mosquitto:2
+    entrypoint: ["/bin/sh", "/industrix/docker-entrypoint.sh"]
+    environment:
+      MQTT_SERVICE_USERNAME: industrix-backend
+      MQTT_SERVICE_PASSWORD: industrix-test-mqtt
+    ports:
+      - "127.0.0.1:18883:1883"
+    tmpfs:
+      - /mosquitto/data
+    volumes:
+      - ./infra/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./infra/mosquitto/docker-entrypoint.sh:/industrix/docker-entrypoint.sh:ro
+      - ./infra/mosquitto/healthcheck.sh:/industrix/healthcheck.sh:ro
+    healthcheck:
+      test: ["CMD", "/bin/sh", "/industrix/healthcheck.sh"]
+      interval: 2s
+      timeout: 5s
+      retries: 30

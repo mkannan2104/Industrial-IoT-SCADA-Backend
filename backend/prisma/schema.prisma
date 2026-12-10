@@ -1,0 +1,302 @@
+// INDUSTRIX relational model. All timestamps are timestamptz and written in UTC.
+// Telemetry (telemetry_readings) is a TimescaleDB hypertable when the extension is available;
+// see migrations/*_timescale for the conversion and the plain-table fallback.
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  ADMIN
+  OPERATOR
+}
+
+enum ConnectivityStatus {
+  UNKNOWN
+  ONLINE
+  OFFLINE
+}
+
+enum DeviceType {
+  PLC
+  ENERGY_METER
+  SENSOR
+}
+
+enum DeviceProtocol {
+  MQTT
+  MODBUS_TCP
+  MODBUS_RTU
+  OPC_UA
+}
+
+enum TagDataType {
+  FLOAT
+  INTEGER
+  BOOLEAN
+}
+
+enum DataQuality {
+  GOOD
+  UNCERTAIN
+  BAD
+}
+
+enum ConnectivityEntity {
+  GATEWAY
+  DEVICE
+}
+
+model User {
+  id           String    @id @default(uuid()) @db.Uuid
+  /// Stored lower-cased.
+  email        String    @unique @db.VarChar(254)
+  /// Argon2id hash. Plaintext passwords are never stored or logged.
+  passwordHash String    @map("password_hash")
+  fullName     String    @map("full_name") @db.VarChar(120)
+  role         Role
+  isActive     Boolean   @default(true) @map("is_active")
+  lastLoginAt  DateTime? @map("last_login_at") @db.Timestamptz(3)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  plantAssignments PlantAssignment[]
+  refreshTokens    RefreshToken[]
+  auditLogs        AuditLog[]
+
+  @@map("users")
+}
+
+/// Rotating refresh tokens. Only a SHA-256 hash of the opaque token is stored.
+/// Tokens of one login share a family; presenting a revoked token revokes the whole family.
+model RefreshToken {
+  id           String    @id @default(uuid()) @db.Uuid
+  userId       String    @map("user_id") @db.Uuid
+  familyId     String    @map("family_id") @db.Uuid
+  tokenHash    String    @unique @map("token_hash") @db.Char(64)
+  expiresAt    DateTime  @map("expires_at") @db.Timestamptz(3)
+  revokedAt    DateTime? @map("revoked_at") @db.Timestamptz(3)
+  replacedById String?   @map("replaced_by_id") @db.Uuid
+  ipAddress    String?   @map("ip_address") @db.VarChar(64)
+  userAgent    String?   @map("user_agent") @db.VarChar(512)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([familyId])
+  @@index([expiresAt])
+  @@map("refresh_tokens")
+}
+
+model Plant {
+  id          String   @id @default(uuid()) @db.Uuid
+  /// Immutable; part of every MQTT topic of the plant.
+  code        String   @unique @db.VarChar(64)
+  name        String   @db.VarChar(120)
+  description String?  @db.VarChar(1000)
+  location    String?  @db.VarChar(200)
+  timezone    String   @default("UTC") @db.VarChar(64)
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  assignments PlantAssignment[]
+  gateways    Gateway[]
+  devices     Device[]
+  tags        Tag[]
+
+  @@map("plants")
+}
+
+/// Operator access to a plant. Administrators have access to every plant and need no rows here.
+model PlantAssignment {
+  userId    String   @map("user_id") @db.Uuid
+  plantId   String   @map("plant_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plant Plant @relation(fields: [plantId], references: [id], onDelete: Cascade)
+
+  @@id([userId, plantId])
+  @@index([plantId])
+  @@map("plant_assignments")
+}
+
+model Gateway {
+  id                    String             @id @default(uuid()) @db.Uuid
+  plantId               String             @map("plant_id") @db.Uuid
+  /// Globally unique; also the MQTT username. Immutable.
+  code                  String             @unique @db.VarChar(64)
+  name                  String             @db.VarChar(120)
+  description           String?            @db.VarChar(1000)
+  isActive              Boolean            @default(true) @map("is_active")
+  status                ConnectivityStatus @default(UNKNOWN)
+  lastSeenAt            DateTime?          @map("last_seen_at") @db.Timestamptz(3)
+  statusChangedAt       DateTime?          @map("status_changed_at") @db.Timestamptz(3)
+  /// Null means the platform default (DEVICE_OFFLINE_TIMEOUT_SECONDS).
+  offlineTimeoutSeconds Int?               @map("offline_timeout_seconds")
+  /// Operator-maintained metadata (model, serial, location...). String values only.
+  metadata              Json               @default("{}")
+  /// Last values reported in heartbeats (firmware, uptime).
+  reported              Json               @default("{}")
+  /// SHA-256 of the high-entropy generated secret, used by HTTP ingestion. The broker keeps its own salted hash.
+  secretHash            String             @map("secret_hash") @db.Char(64)
+  credentialsIssuedAt   DateTime           @map("credentials_issued_at") @db.Timestamptz(3)
+  createdAt             DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  plant   Plant    @relation(fields: [plantId], references: [id], onDelete: Restrict)
+  devices Device[]
+
+  /// Target of the composite foreign key that keeps device.plant_id consistent with its gateway.
+  @@unique([id, plantId])
+  @@index([plantId])
+  @@index([status, isActive])
+  @@map("gateways")
+}
+
+model Device {
+  id                    String             @id @default(uuid()) @db.Uuid
+  gatewayId             String             @map("gateway_id") @db.Uuid
+  /// Denormalised from the gateway for plant-scoped queries; enforced by a composite foreign key.
+  plantId               String             @map("plant_id") @db.Uuid
+  /// Unique per gateway; part of the telemetry topic. Immutable.
+  code                  String             @db.VarChar(64)
+  name                  String             @db.VarChar(120)
+  description           String?            @db.VarChar(1000)
+  type                  DeviceType
+  protocol              DeviceProtocol
+  manufacturer          String?            @db.VarChar(120)
+  model                 String?            @db.VarChar(120)
+  serialNumber          String?            @map("serial_number") @db.VarChar(120)
+  protocolConfig        Json               @default("{}") @map("protocol_config")
+  isActive              Boolean            @default(true) @map("is_active")
+  status                ConnectivityStatus @default(UNKNOWN)
+  lastSeenAt            DateTime?          @map("last_seen_at") @db.Timestamptz(3)
+  statusChangedAt       DateTime?          @map("status_changed_at") @db.Timestamptz(3)
+  offlineTimeoutSeconds Int?               @map("offline_timeout_seconds")
+  createdAt             DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  gateway Gateway @relation(fields: [gatewayId, plantId], references: [id, plantId], onDelete: Restrict)
+  plant   Plant   @relation(fields: [plantId], references: [id], onDelete: Restrict)
+  tags    Tag[]
+
+  @@unique([gatewayId, code])
+  @@unique([id, plantId])
+  @@index([plantId])
+  @@index([status, isActive])
+  @@map("devices")
+}
+
+model Tag {
+  id                String      @id @default(uuid()) @db.Uuid
+  deviceId          String      @map("device_id") @db.Uuid
+  plantId           String      @map("plant_id") @db.Uuid
+  /// Unique per device; the identifier used in telemetry payloads. Immutable.
+  key               String      @db.VarChar(64)
+  name              String      @db.VarChar(120)
+  description       String?     @db.VarChar(1000)
+  dataType          TagDataType @map("data_type")
+  unit              String?     @db.VarChar(32)
+  pollingIntervalMs Int         @map("polling_interval_ms")
+  decimals          Int?        @db.SmallInt
+  rangeMin          Float?      @map("range_min")
+  rangeMax          Float?      @map("range_max")
+  alarmLow          Float?      @map("alarm_low")
+  warnLow           Float?      @map("warn_low")
+  warnHigh          Float?      @map("warn_high")
+  alarmHigh         Float?      @map("alarm_high")
+  isActive          Boolean     @default(true) @map("is_active")
+  createdAt         DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  device   Device             @relation(fields: [deviceId, plantId], references: [id, plantId], onDelete: Restrict)
+  plant    Plant              @relation(fields: [plantId], references: [id], onDelete: Restrict)
+  readings TelemetryReading[]
+  latest   TagLatestValue?
+
+  @@unique([deviceId, key])
+  @@index([plantId])
+  @@map("tags")
+}
+
+/// High-volume time series. Primary key (tag_id, time) makes ingestion idempotent:
+/// a redelivered reading conflicts and is skipped.
+model TelemetryReading {
+  tagId      String      @map("tag_id") @db.Uuid
+  time       DateTime    @db.Timestamptz(3)
+  value      Float
+  quality    DataQuality
+  receivedAt DateTime    @default(now()) @map("received_at") @db.Timestamptz(3)
+
+  tag Tag @relation(fields: [tagId], references: [id], onDelete: Restrict)
+
+  @@id([tagId, time])
+  @@index([time(sort: Desc)])
+  @@map("telemetry_readings")
+}
+
+/// Newest reading per tag, maintained on ingest (only moves forward in time).
+model TagLatestValue {
+  tagId      String      @id @map("tag_id") @db.Uuid
+  time       DateTime    @db.Timestamptz(3)
+  value      Float
+  quality    DataQuality
+  receivedAt DateTime    @map("received_at") @db.Timestamptz(3)
+
+  tag Tag @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@map("tag_latest_values")
+}
+
+/// Online/offline transitions of gateways and devices.
+model ConnectivityEvent {
+  id         String             @id @default(uuid()) @db.Uuid
+  entityType ConnectivityEntity @map("entity_type")
+  plantId    String             @map("plant_id") @db.Uuid
+  gatewayId  String             @map("gateway_id") @db.Uuid
+  deviceId   String?            @map("device_id") @db.Uuid
+  fromStatus ConnectivityStatus @map("from_status")
+  toStatus   ConnectivityStatus @map("to_status")
+  reason     String             @db.VarChar(64)
+  occurredAt DateTime           @default(now()) @map("occurred_at") @db.Timestamptz(3)
+
+  @@index([plantId, occurredAt(sort: Desc)])
+  @@index([gatewayId, occurredAt(sort: Desc)])
+  @@index([deviceId, occurredAt(sort: Desc)])
+  @@map("connectivity_events")
+}
+
+/// Append-only audit trail. Rows keep their references even if the referenced entity changes.
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  occurredAt DateTime @default(now()) @map("occurred_at") @db.Timestamptz(3)
+  actorId    String?  @map("actor_id") @db.Uuid
+  /// Identifier used for actions without an authenticated actor (e.g. a failed login email).
+  actorLabel String?  @map("actor_label") @db.VarChar(254)
+  action     String   @db.VarChar(64)
+  entityType String   @map("entity_type") @db.VarChar(32)
+  entityId   String?  @map("entity_id") @db.Uuid
+  plantId    String?  @map("plant_id") @db.Uuid
+  ipAddress  String?  @map("ip_address") @db.VarChar(64)
+  userAgent  String?  @map("user_agent") @db.VarChar(512)
+  details    Json     @default("{}")
+
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([occurredAt(sort: Desc)])
+  @@index([entityType, entityId])
+  @@index([actorId])
+  @@index([plantId, occurredAt(sort: Desc)])
+  @@index([action])
+  @@map("audit_logs")
+}
