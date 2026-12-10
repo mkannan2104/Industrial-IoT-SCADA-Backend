@@ -4,10 +4,17 @@
 
 INDUSTRIX **observes** industrial equipment. It has no write path to PLCs, drives, valves or any other actuator:
 
-* Gateways can only **publish** to the broker; their ACL denies subscriptions, so the platform cannot send them
-  commands even if it wanted to.
-* The API has no endpoint that writes values to field devices, and device `protocolConfig` is stored for
-  documentation only. The platform never connects to field devices.
+* Gateways **publish** to their own topics. The only thing a gateway may subscribe to is its own
+  connection-test request topic (`industrix/v1/{plant}/{gateway}/diagnostics/request`); every other subscription is
+  denied by the broker, and a gateway cannot publish to that request topic itself.
+* The only downlink is the **connection test**, and it is read-only by contract: a request describes one read
+  (Modbus FC03/FC04 of 1–4 registers, or an OPC UA read of one variable). There is no write variant in the schema, a
+  gateway must refuse anything else, and only administrators can start a test (audited, one per gateway at a time,
+  with a deadline).
+* The API has no endpoint that writes values to field devices. The platform never connects to field devices itself:
+  the gateway runs the test inside the OT zone and reports the outcome. Device `protocolConfig` holds addressing
+  only (host/port/unit, serial line settings and slave ID, OPC UA endpoint and security mode). OPC UA passwords are
+  never stored by the platform; only the user name is, and the password is configured on the gateway.
 * Alarm/warning limits are visual indicators. They are **not** a safety function and must not replace interlocks,
   safety PLCs or alarm systems engineered to IEC 61511 / IEC 62061 or local regulations.
 
@@ -29,7 +36,10 @@ Recommended deployment (IEC 62443 zones and conduits):
 * The broker's administration interface is the `$CONTROL/dynamic-security` topic, usable only by the backend service
   account. There is no web/HTTP admin endpoint and no WebSocket listener.
 * Gateways authenticate with their own credentials and are confined by ACL to
-  `industrix/v1/{plant}/{gateway}/#`, so a compromised gateway cannot impersonate another one or read anything.
+  `industrix/v1/{plant}/{gateway}/#` (publish) and their own diagnostics request topic (subscribe), so a compromised
+  gateway cannot impersonate another one or read another gateway's requests.
+* The backend service account publishes connection-test requests through the `industrix-service` role
+  (publish `industrix/v1/+/+/diagnostics/request` only), created automatically on first use.
 
 ## Authentication and sessions
 

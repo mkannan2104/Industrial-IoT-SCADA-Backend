@@ -30,6 +30,13 @@ test section of the [README](../README.md)). The points below are deliberate sco
 * Alarm/warning limits are visual only: no alarm acknowledgment, shelving, notification (e-mail/SMS) or alarm
   history (ISA-18.2 alarm management is out of scope).
 * No remote actuation or write-back to equipment, by design ([SECURITY.md](../SECURITY.md)).
+* Connection tests are executed by the gateway. The bundled simulator is demo tooling: with `--field real` it tests
+  Modbus TCP fully and OPC UA up to the Hello/Acknowledge handshake (security, session and read are reported as not
+  verified), and it cannot drive an RS-485 line (it only checks that the serial device exists). With the default
+  `--field simulated` every result is labelled "Simulated". A production gateway runtime must implement the
+  RS-485/OPC UA stages of the contract in [MQTT.md](MQTT.md#connection-tests-diagnostics).
+* Connection-test deadlines are enforced by a timer plus a 5-second sweep per backend instance; with several
+  instances each one sweeps (the state change is conditional, so a test is finished only once).
 * Gateways are provisioned manually through the API/console; there is no zero-touch enrolment or certificate
   (mTLS) authentication for gateways.
 * Single tenant; no SSO/OIDC, MFA or self-service password reset (administrators reset passwords).

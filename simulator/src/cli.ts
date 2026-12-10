@@ -2,15 +2,27 @@
  * INDUSTRIX gateway simulator (demo tooling, NOT a production device adapter).
  *
  * Behaves like an edge gateway: authenticates to Mosquitto with its provisioned credentials, registers a
- * retained Last Will on its status topic, publishes heartbeats and energy-meter telemetry with QoS 1.
+ * retained Last Will on its status topic, publishes heartbeats and energy-meter telemetry with QoS 1, and answers
+ * connection-test requests on its diagnostics topic (see diagnostics.ts).
  *
  * Usage: npm run simulator -- [--file path] [--interval 1000] [--heartbeat 10000] [--duration 0]
  *                             [--overvoltage] [--crash-after 0] [--seed n]
+ *                             [--field simulated|real] [--fault none|port-missing|port-busy|no-response|crc-error|
+ *                                                               wrong-slave|exception|refused|security-mismatch|auth-failed]
  */
 import { randomUUID } from 'node:crypto';
 import { parseArgs } from 'node:util';
 import mqtt, { type MqttClient } from 'mqtt';
-import { topics, type HeartbeatPayload, type StatusPayload, type TelemetryPayload } from '@industrix/contracts';
+import {
+  MAX_MQTT_PAYLOAD_BYTES,
+  diagnosticRequestSchema,
+  topics,
+  type DiagnosticEvent,
+  type HeartbeatPayload,
+  type StatusPayload,
+  type TelemetryPayload,
+} from '@industrix/contracts';
+import { FIELD_FAULTS, FIELD_MODES, runDiagnostic, type FieldFault, type FieldMode } from './diagnostics.js';
 import { loadEnvFiles, requireEnv } from './env.js';
 import { DEFAULT_GATEWAY_FILE, readGatewayFile, type GatewayFile } from './gateway-file.js';
 import { EnergyMeterModel, readingsFor } from './signals.js';
@@ -23,6 +35,15 @@ interface Options {
   crashAfterMs: number;
   overvoltage: boolean;
   seed: number;
+  field: FieldMode;
+  fault: FieldFault;
+}
+
+function oneOf<T extends string>(name: string, raw: string | undefined, allowed: readonly T[], fallback: T): T {
+  if (raw === undefined) return fallback;
+  const match = allowed.find((a) => a === raw);
+  if (!match) throw new Error(`--${name} must be one of: ${allowed.join(', ')}`);
+  return match;
 }
 
 function positiveInt(name: string, raw: string | undefined, fallback: number, min = 0): number {
@@ -43,6 +64,8 @@ function parseOptions(argv: string[]): Options {
       'crash-after': { type: 'string' },
       overvoltage: { type: 'boolean', default: false },
       seed: { type: 'string' },
+      field: { type: 'string' },
+      fault: { type: 'string' },
     },
     strict: true,
   });
@@ -54,6 +77,8 @@ function parseOptions(argv: string[]): Options {
     crashAfterMs: positiveInt('crash-after', values['crash-after'], 0) * 1000,
     overvoltage: values.overvoltage,
     seed: positiveInt('seed', values.seed, Date.now() % 2 ** 31),
+    field: oneOf('field', values.field, FIELD_MODES, 'simulated'),
+    fault: oneOf('fault', values.fault, FIELD_FAULTS, 'none'),
   };
 }
 
@@ -97,6 +122,57 @@ async function main(): Promise<void> {
     const online: StatusPayload = { state: 'online', ts: new Date().toISOString() };
     void publish(topics.status(gw.plantCode, gw.gatewayCode), online, true);
   });
+  // Connection tests: requests arrive on this gateway's own request topic (the broker lets it subscribe to nothing else).
+  const requestTopic = topics.diagnosticsRequest(gw.plantCode, gw.gatewayCode);
+  const responseTopic = topics.diagnosticsResponse(gw.plantCode, gw.gatewayCode);
+  const emit = async (event: DiagnosticEvent): Promise<void> => {
+    await publish(responseTopic, event);
+  };
+  let testRunning = false;
+  client.subscribe(requestTopic, { qos: 1 }, (err) => {
+    if (err) log(`Subscribing to ${requestTopic} failed: ${err.message} — connection tests are unavailable`);
+    else log(`Answering connection tests (field: ${opts.field}${opts.fault === 'none' ? '' : `, injected fault: ${opts.fault}`})`);
+  });
+  client.on('message', (topic, payload) => {
+    if (topic !== requestTopic) return;
+    if (payload.length > MAX_MQTT_PAYLOAD_BYTES) {
+      log('Ignored an oversized connection-test request');
+      return;
+    }
+    let json: unknown;
+    try {
+      json = JSON.parse(payload.toString('utf8'));
+    } catch {
+      // Untrusted input: report and drop, there is no request id to answer.
+      log('Ignored a connection-test request that is not valid JSON');
+      return;
+    }
+    const parsed = diagnosticRequestSchema.safeParse(json);
+    if (!parsed.success) {
+      log(`Ignored an invalid connection-test request: ${parsed.error.issues[0]?.message ?? 'schema violation'}`);
+      return;
+    }
+    const req = parsed.data;
+    if (testRunning) {
+      void emit({
+        type: 'result',
+        requestId: req.requestId,
+        ts: new Date().toISOString(),
+        ok: false,
+        summary: 'The gateway is already running a connection test',
+        error: { code: 'GATEWAY_BUSY', message: 'Another connection test is in progress on this gateway', hint: 'Wait for it to finish and test again' },
+      });
+      return;
+    }
+    testRunning = true;
+    log(`Connection test ${req.requestId}: ${req.protocol}${req.device ? ` ${req.device}` : ' (unsaved settings)'}`);
+    runDiagnostic(req, { field: opts.field, fault: opts.fault, knownDevices: gw.devices.map((d) => d.code), emit })
+      .catch((err: unknown) => log(`Connection test ${req.requestId} crashed: ${err instanceof Error ? err.message : String(err)}`))
+      .finally(() => {
+        testRunning = false;
+      });
+  });
+
   client.on('reconnect', () => log('Reconnecting…'));
   client.on('error', (err) => log(`MQTT error: ${err.message}`));
   client.on('close', () => log('Connection closed'));

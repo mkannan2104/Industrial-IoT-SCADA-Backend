@@ -8,7 +8,8 @@ export type MessageRejectionCode =
   | 'INACTIVE_GATEWAY'
   | 'INACTIVE_PLANT'
   | 'UNKNOWN_DEVICE'
-  | 'INACTIVE_DEVICE';
+  | 'INACTIVE_DEVICE'
+  | 'UNKNOWN_REQUEST';
 
 /**
  * The whole message is invalid and must not be retried. The MQTT transport acknowledges it

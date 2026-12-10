@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import {
   MAX_MQTT_PAYLOAD_BYTES,
+  diagnosticEventSchema,
   heartbeatPayloadSchema,
   parseTopic,
   statusPayloadSchema,
@@ -8,6 +9,7 @@ import {
   type IngestResult,
 } from '@industrix/contracts';
 import type { z } from 'zod';
+import { ConnectionTestsService } from '../connection-tests/connection-tests.service.js';
 import { MessageRejectedError } from '../telemetry/ingestion-errors.js';
 import { TelemetryIngestionService } from '../telemetry/telemetry-ingestion.service.js';
 
@@ -24,7 +26,10 @@ export interface InboundMessage {
  */
 @Injectable()
 export class MqttMessageHandler {
-  constructor(private readonly ingestion: TelemetryIngestionService) {}
+  constructor(
+    private readonly ingestion: TelemetryIngestionService,
+    private readonly connectionTests: ConnectionTestsService,
+  ) {}
 
   async handle(msg: InboundMessage): Promise<IngestResult | undefined> {
     const route = parseTopic(msg.topic);
@@ -39,7 +44,9 @@ export class MqttMessageHandler {
       const payload = this.validate(telemetryPayloadSchema, json);
       return this.ingestion.ingestTelemetry({ ...addr, deviceCode: route.deviceCode }, payload, 'mqtt', msg.receivedAt);
     }
-    if (route.kind === 'heartbeat') {
+    if (route.kind === 'diagnostics') {
+      await this.connectionTests.handleEvent(addr, this.validate(diagnosticEventSchema, json), msg.receivedAt);
+    } else if (route.kind === 'heartbeat') {
       await this.ingestion.ingestHeartbeat(addr, this.validate(heartbeatPayloadSchema, json), msg.receivedAt);
     } else {
       await this.ingestion.ingestStatus(addr, this.validate(statusPayloadSchema, json), msg.retain, msg.receivedAt);

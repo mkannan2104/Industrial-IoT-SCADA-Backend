@@ -60,7 +60,7 @@ export async function startApp(overrides: Record<string, string> = {}): Promise<
 /** Removes all rows (keeps schema and migrations). */
 export async function resetData(prisma: PrismaService): Promise<void> {
   await prisma.$executeRawUnsafe(
-    'TRUNCATE telemetry_readings, tag_latest_values, connectivity_events, audit_logs, refresh_tokens, plant_assignments, tags, devices, gateways, plants, users CASCADE',
+    'TRUNCATE connection_tests, telemetry_readings, tag_latest_values, connectivity_events, audit_logs, refresh_tokens, plant_assignments, tags, devices, gateways, plants, users CASCADE',
   );
 }
 

@@ -13,7 +13,7 @@ never sends commands to gateways or field devices (monitoring only, see [SECURIT
 | Username | the gateway **code**, e.g. `GW-001` |
 | Password | issued once when the gateway is registered or its credentials are rotated (`POST /api/v1/gateways`, `POST /api/v1/gateways/:id/rotate-credentials`). Only a SHA-256 hash is stored by the platform; Mosquitto keeps its own PBKDF2 hash. |
 | Client ID | free, but must be unique per connection (`{gatewayCode}-…` recommended) |
-| ACL | role `industrix-gateway-{code}`: **publish only** to `industrix/v1/{plantCode}/{gatewayCode}/#`. Subscribing and publishing anywhere else is denied by the broker. |
+| ACL | role `industrix-gateway-{code}`: publish to `industrix/v1/{plantCode}/{gatewayCode}/#` **except** its own `diagnostics/request` topic; subscribe **only** to `industrix/v1/{plantCode}/{gatewayCode}/diagnostics/request`. Everything else is denied by the broker. Roles created before connection tests existed get the missing ACLs the first time a test is started. |
 | Deactivation / rotation | Deactivating a gateway disables its broker client; rotating its credentials replaces the password. Both disconnect an open session immediately, and the old password is refused from then on. |
 | Limits | max packet 128 KiB (broker), max payload 64 KiB (platform), max 500 readings per message |
 
@@ -26,9 +26,11 @@ never sends commands to gateways or field devices (monitoring only, see [SECURIT
 | `industrix/v1/{plant}/{gateway}/{device}/telemetry` | 1 | no | Readings of one device |
 | `industrix/v1/{plant}/{gateway}/heartbeat` | 1 | no | Gateway liveness and field-bus link state |
 | `industrix/v1/{plant}/{gateway}/status` | 1 | **yes** | `online` on connect; `offline` as Last Will and on graceful shutdown |
+| `industrix/v1/{plant}/{gateway}/diagnostics/request` | 1 | no | **Platform → gateway**: connection-test request (the gateway subscribes) |
+| `industrix/v1/{plant}/{gateway}/diagnostics/response` | 1 | no | Gateway → platform: connection-test progress and result |
 
-The platform subscribes to `industrix/v1/+/+/+/telemetry`, `industrix/v1/+/+/heartbeat` and
-`industrix/v1/+/+/status` with QoS 1. Any other topic under the root is rejected as `INVALID_TOPIC`.
+The platform subscribes to `industrix/v1/+/+/+/telemetry`, `industrix/v1/+/+/heartbeat`,
+`industrix/v1/+/+/status` and `industrix/v1/+/+/diagnostics/response` with QoS 1. Any other topic under the root is rejected as `INVALID_TOPIC`.
 
 ## Payloads
 
@@ -83,6 +85,60 @@ right after connecting. `offline` marks the gateway and all its devices `OFFLINE
 the timeout. A **retained** `online` is ignored, because it may be arbitrarily old; only a live announcement counts
 as activity. An `offline` status (live or retained) takes an `ONLINE` gateway offline; the next telemetry or heartbeat
 brings it back.
+
+### Connection tests (diagnostics)
+
+A connection test checks, **from the gateway**, that a device is reachable with its configured settings — the
+platform itself cannot reach an RS-485 bus or the plant LAN. Tests are **read-only**.
+
+Request (platform → gateway):
+
+```json
+{
+  "requestId": "6f1c…-uuid",
+  "issuedAt": "2026-12-10T08:00:00.000Z",
+  "expiresAt": "2026-12-10T08:00:45.000Z",
+  "device": "EM-001",
+  "protocol": "MODBUS_RTU",
+  "config": { "serialPort": "/dev/ttyUSB0", "baudRate": 19200, "dataBits": 8, "parity": "even", "stopBits": 1, "slaveId": 7, "timeoutMs": 1000 },
+  "probe": { "modbus": { "functionCode": 3, "address": 0, "quantity": 1 }, "opcua": { "nodeId": "ns=0;i=2259" } }
+}
+```
+
+`device` is absent when an administrator tests settings before saving the device. `config` is the validated
+`protocolConfig` with defaults applied:
+
+| Protocol | Settings |
+|---|---|
+| `MODBUS_TCP` | `host` (IPv4 or host name), `port` (502), `unitId` 0–255 (1), `timeoutMs` (1000) |
+| `MODBUS_RTU` | `serialPort` (`/dev/tty…` or `COMn`), `baudRate` 1200–115200 (9600), `dataBits` 7/8 (8), `parity` none/even/odd (none), `stopBits` 1/2 (1), `slaveId` 1–247 (1), `timeoutMs` (1000) |
+| `OPC_UA` | `endpointUrl` (`opc.tcp://host[:port][/path]`), `securityMode` None/Sign/SignAndEncrypt, `securityPolicy` (None when the mode is None), `authentication` anonymous/username, `username`, `timeoutMs` (5000). The password lives on the gateway only. |
+| `MQTT` | none (the device publishes through the gateway session) |
+
+Events (gateway → platform), all with `requestId` and `ts`:
+
+| `type` | Fields | Meaning |
+|---|---|---|
+| `accepted` | — | The gateway started the test (PENDING → RUNNING) |
+| `step` | `step: { key, label, status: running\|passed\|failed\|skipped, detail?, durationMs? }` | Progress; a step is updated in place by `key` (max 25 steps) |
+| `result` | `ok`, `summary`, `error?: { code, message, hint? }`, `metrics?: { name: number }` | Final outcome; later events for the test are ignored |
+
+Typical steps: Modbus RTU `serial.open` → `rs485.exchange` (TX/RX frames, retries) → `modbus.decode` (CRC, slave
+address, exception); Modbus TCP `dns.resolve` → `tcp.connect` → `modbus.request` → `modbus.decode`; OPC UA
+`dns.resolve` → `tcp.connect` → `opcua.hello` → `opcua.endpoints` → `opcua.session` → `opcua.read`.
+
+Well-known error codes (`DIAGNOSTIC_ERROR_CODES` in the contracts; the console shows troubleshooting guidance for
+them, other codes are shown verbatim): `SERIAL_PORT_NOT_FOUND`, `SERIAL_PORT_BUSY`, `SERIAL_PORT_ACCESS_DENIED`,
+`SERIAL_CONFIG_FAILED`, `RS485_NO_RESPONSE`, `RS485_CRC_ERROR`, `RS485_WRONG_SLAVE`, `HOST_UNREACHABLE`,
+`DNS_FAILURE`, `TCP_CONNECT_REFUSED`, `TCP_TIMEOUT`, `MODBUS_EXCEPTION`, `MODBUS_INVALID_RESPONSE`,
+`OPCUA_HANDSHAKE_FAILED`, `OPCUA_SECURITY_MISMATCH`, `OPCUA_AUTH_FAILED`, `OPCUA_SERVER_NOT_RUNNING`,
+`CONFIG_INVALID`, `PROTOCOL_UNSUPPORTED`, `REQUEST_EXPIRED`, `GATEWAY_BUSY`.
+
+Gateway rules: start only before `expiresAt`; run one test at a time (answer `GATEWAY_BUSY` otherwise); never write
+to a device; always finish with a `result`. If no `result` arrives before `expiresAt`
+(`CONNECTION_TEST_TIMEOUT_SECONDS`, default 45), the platform marks the test `TIMED_OUT` with `GATEWAY_NO_ACK` (never
+accepted) or `GATEWAY_TIMEOUT` (accepted, no result). Events for an unknown request, or for another gateway's
+request, are rejected as `UNKNOWN_REQUEST`.
 
 ## Delivery and processing semantics
 

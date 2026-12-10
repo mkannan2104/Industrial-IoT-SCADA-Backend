@@ -84,6 +84,9 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayDisconnect, OnMo
     this.unsubscribers.push(
       this.events.on('connectivity.changed', (e) => this.onConnectivity(e)),
       this.events.on('config.changed', (e) => this.scheduleSummary(e.plantId)),
+      this.events.on('connection-test.updated', (t) => {
+        this.nsp.to(plantRoom(t.plantId)).emit(ServerEvents.ConnectionTest, t);
+      }),
     );
     this.reauthTimer = setInterval(() => void this.reauthorizeAll(), REAUTHORIZE_INTERVAL_MS);
     this.reauthTimer.unref();

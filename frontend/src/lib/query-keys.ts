@@ -27,6 +27,11 @@ export const qk = {
     list: (p?: Params) => ['tags', 'list', p ?? {}] as const,
     detail: (id: string) => ['tags', 'detail', id] as const,
   },
+  connectionTests: {
+    root: ['connection-tests'] as const,
+    list: (p?: Params) => ['connection-tests', 'list', p ?? {}] as const,
+    detail: (id: string) => ['connection-tests', 'detail', id] as const,
+  },
   users: {
     root: ['users'] as const,
     list: (p?: Params) => ['users', 'list', p ?? {}] as const,

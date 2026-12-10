@@ -26,7 +26,13 @@ data in TimescaleDB and shows it live in a web console with role-based plant acc
   Last Will and per-entity timeouts. Every change is recorded in a connectivity history.
 - **Console.** Fleet dashboard, live monitoring (Socket.IO, per-plant rooms), history charts with automatic
   aggregation, CSV export, and an audit trail.
-- **Gateway simulator.** Realistic energy-meter data, heartbeats and Last Will, plus a demo provisioning script.
+- **Protocol settings and connection tests.** Devices carry validated settings per protocol: Modbus TCP (IP/host,
+  port, unit ID), Modbus RTU over RS-485 (serial port, baud rate, data bits, parity, stop bits, slave ID), OPC UA
+  (endpoint URL, security mode/policy, authentication). "Test connection" asks the **gateway** to run a read-only
+  test (serial port → RS-485 exchange with CRC check, or DNS → TCP → Modbus read, or OPC UA handshake → session → read)
+  and streams each step live, ending with a result or a coded error with troubleshooting guidance.
+- **Gateway simulator.** Realistic energy-meter data, heartbeats and Last Will, a connection-test responder
+  (simulated field with fault injection, or real network tests), plus a demo provisioning script.
 
 ## Quick start (Docker)
 
@@ -60,6 +66,9 @@ npm run simulator -- --interval 500 --heartbeat 5000   # faster publishing
 npm run simulator -- --overvoltage                     # voltage drifts into warning/alarm limits
 npm run simulator -- --crash-after 30                  # drops the connection: broker publishes the Last Will
 npm run simulator -- --duration 60                     # graceful stop (publishes status offline) after 60 s
+npm run simulator -- --fault no-response               # connection tests: RS-485 slave never answers
+#   other faults: port-missing, port-busy, crc-error, wrong-slave, exception, refused, security-mismatch, auth-failed
+npm run simulator -- --field real                      # connection tests over the real network from this machine
 ```
 
 `demo:setup` is idempotent. Re-running it rotates the gateway secret, because secrets cannot be read back, and
@@ -142,6 +151,7 @@ validates them at start-up and refuses to start with a clear list of problems. M
 | `JWT_ACCESS_SECRET` (≥ 32 chars), `JWT_ACCESS_TTL_SECONDS`, `REFRESH_TOKEN_TTL_DAYS`, `COOKIE_SECURE` | Authentication |
 | `MQTT_URL`, `MQTT_SERVICE_USERNAME`, `MQTT_SERVICE_PASSWORD`, `MQTT_CLIENT_ID`, `MQTT_INGESTION_ENABLED` | Broker service account and ingestion session |
 | `DEVICE_OFFLINE_TIMEOUT_SECONDS`, `HEALTH_SWEEP_INTERVAL_MS` | Device health |
+| `CONNECTION_TEST_TIMEOUT_SECONDS` (5–300, default 45) | Deadline for a gateway to finish a connection test |
 | `TELEMETRY_MAX_AGE_SECONDS`, `TELEMETRY_MAX_FUTURE_SKEW_SECONDS` | Accepted timestamp window |
 | `REALTIME_FLUSH_INTERVAL_MS` | Live update batching |
 | `BACKEND_INTERNAL_URL`, `NEXT_PUBLIC_SOCKET_URL` | Console: API proxy target and browser socket URL (both required at build time) |

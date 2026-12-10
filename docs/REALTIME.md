@@ -99,6 +99,13 @@ Sent on subscribe and, debounced (500 ms), after connectivity or configuration c
 }
 ```
 
+### `connection-test:update`
+
+Sent to the plant room on every change of a connection test (created, accepted, step progress, result, timeout).
+Payload: the same `ConnectionTestDto` as `GET /api/v1/connection-tests/:id`. Clients should keep polling the GET
+endpoint while a test is `PENDING`/`RUNNING` if they are not in the plant room, and treat the newest
+`steps`/`status` as authoritative (each event carries the full state).
+
 ### `auth:expired`
 
 `{ "reason": "TOKEN_EXPIRED" }`, followed by a server-side disconnect.

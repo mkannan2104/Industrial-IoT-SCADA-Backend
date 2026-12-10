@@ -15,7 +15,12 @@ const PLANTS = [
   { code: 'PLANT-B', name: 'Plant B – Packaging', location: 'Building 2' },
 ] as const;
 const GATEWAY = { code: 'GW-001', name: 'Edge gateway 001', offlineTimeoutSeconds: 30 };
-const DEVICE = { code: 'EM-001', name: 'Main incomer energy meter', type: 'ENERGY_METER', protocol: 'MODBUS_TCP', manufacturer: 'Generic', model: 'EM-3P' };
+const DEVICE = { code: 'EM-001', name: 'Main incomer energy meter', type: 'ENERGY_METER', protocol: 'MODBUS_TCP',
+  // Demo address of the meter on the plant LAN; the simulator's simulated field answers for it.
+  protocolConfig: { host: '192.168.10.21', port: 502, unitId: 1 },
+  manufacturer: 'Generic',
+  model: 'EM-3P',
+};
 const TAGS = [
   { key: 'voltage', name: 'Voltage L1-N', dataType: 'FLOAT', unit: 'V', decimals: 1, pollingIntervalMs: 1000, rangeMin: 0, rangeMax: 500, warnLow: 207, warnHigh: 245, alarmLow: 195, alarmHigh: 255 },
   { key: 'current', name: 'Current L1', dataType: 'FLOAT', unit: 'A', decimals: 1, pollingIntervalMs: 1000, rangeMin: 0, rangeMax: 200, warnHigh: 80, alarmHigh: 100 },

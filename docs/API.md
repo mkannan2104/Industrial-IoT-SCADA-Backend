@@ -26,6 +26,7 @@
 | 403 | `FORBIDDEN` | Role not allowed, plant not assigned, untrusted `Origin` on cookie endpoints |
 | 404 | `NOT_FOUND` | Unknown or out-of-scope resource |
 | 409 | `CONFLICT` | Duplicate code/key/e-mail, last active administrator |
+| 409 | `GATEWAY_OFFLINE`, `TEST_IN_PROGRESS` | Connection test: the gateway is not online, or it is already running a test |
 | 422 | ingestion rejection code (see [MQTT.md](MQTT.md)) | HTTP ingestion message rejected |
 | 429 | `RATE_LIMITED` | Rate limit exceeded |
 | 503 | `BROKER_UNAVAILABLE` and similar | A dependency needed for the operation is down (e.g. provisioning a gateway while the broker is unreachable); nothing is changed |
@@ -72,9 +73,12 @@ Legend: **P** public, **U** any signed-in user (results limited to the caller's 
 | POST | `/gateways/:id/rotate-credentials` | A | New password (returned once); live sessions are disconnected, the old password stops working |
 | POST | `/gateways/:id/deactivate`, `/activate` | A | Disables/enables the broker account as well |
 | GET | `/devices` | U | Filters: `plantId`, `gatewayId`, `type`, `status`, `isActive`, `search` |
-| POST | `/devices` | A | `{ gatewayId, code, name, type, protocol, protocolConfig?, manufacturer?, model?, serialNumber?, offlineTimeoutSeconds? }` |
+| POST | `/devices` | A | `{ gatewayId, code, name, type, protocol, protocolConfig, manufacturer?, model?, serialNumber?, offlineTimeoutSeconds? }`. `protocolConfig` is validated per protocol (see [MQTT.md](MQTT.md#connection-tests-diagnostics)); errors point at `protocolConfig.<field>`. Changing the protocol requires matching settings. |
 | GET / PATCH | `/devices/:id` | U / A | Code and gateway are immutable |
 | POST | `/devices/:id/deactivate`, `/activate` | A | |
+| POST | `/connection-tests` | A | `{ deviceId }` (saved device) or `{ gatewayId, protocol, protocolConfig }` (test settings before saving) → **202** with the test (`PENDING`). The gateway runs it; follow progress with GET or the `connection-test:update` socket event. 409 `GATEWAY_OFFLINE`, 409 `TEST_IN_PROGRESS` (`details.testId`), 400 for invalid settings. |
+| GET | `/connection-tests` | U | Recent tests, newest first. Filters: `deviceId`, `gatewayId`, `limit` (≤ 50, default 10) |
+| GET | `/connection-tests/:id` | U | One test: `status` (PENDING, RUNNING, SUCCEEDED, FAILED, TIMED_OUT), `steps[]`, `summary`, `error { code, message, hint }`, `metrics` |
 | GET | `/tags` | U | Filters: `plantId`, `gatewayId`, `deviceId`, `dataType`, `isActive`, `search` |
 | POST | `/tags` | A | `{ deviceId, key, name, dataType, unit?, decimals?, pollingIntervalMs, rangeMin?, rangeMax?, alarmLow?, warnLow?, warnHigh?, alarmHigh? }`. Limits must be ordered `alarmLow ≤ warnLow < warnHigh ≤ alarmHigh` and lie within the range; none for `BOOLEAN`. |
 | GET / PATCH | `/tags/:id` | U / A | Key, device and data type are immutable |

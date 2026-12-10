@@ -1,4 +1,4 @@
-import type { ConnectivityStatus, LimitState } from '@industrix/contracts';
+import type { ConnectivityStatus, DiagnosticRunStatus, LimitState } from '@industrix/contracts';
 import { cn } from '@/lib/cn';
 import type { LiveState } from '@/lib/staleness';
 
@@ -43,11 +43,20 @@ const live: Record<LiveState, { tone: Tone; label: string }> = {
   NO_DATA: { tone: 'unknown', label: 'No data' },
 };
 
+const diagnostic: Record<DiagnosticRunStatus, { tone: Tone; label: string }> = {
+  PENDING: { tone: 'unknown', label: 'Waiting' },
+  RUNNING: { tone: 'accent', label: 'Running' },
+  SUCCEEDED: { tone: 'online', label: 'Passed' },
+  FAILED: { tone: 'offline', label: 'Failed' },
+  TIMED_OUT: { tone: 'warn', label: 'Timed out' },
+};
+
 export type StatusBadgeProps =
   | { kind: 'connectivity'; value: ConnectivityStatus }
   | { kind: 'active'; value: boolean }
   | { kind: 'limit'; value: LimitState }
-  | { kind: 'live'; value: LiveState };
+  | { kind: 'live'; value: LiveState }
+  | { kind: 'diagnostic'; value: DiagnosticRunStatus };
 
 /** One badge for every status vocabulary in the product, so colours mean the same thing everywhere. */
 export function StatusBadge(props: StatusBadgeProps) {
@@ -60,5 +69,7 @@ export function StatusBadge(props: StatusBadgeProps) {
       return <Badge tone={limits[props.value].tone}>{limits[props.value].label}</Badge>;
     case 'live':
       return <Badge tone={live[props.value].tone}>{live[props.value].label}</Badge>;
+    case 'diagnostic':
+      return <Badge tone={diagnostic[props.value].tone}>{diagnostic[props.value].label}</Badge>;
   }
 }

@@ -4,6 +4,7 @@ import {
   REALTIME_NAMESPACE,
   ServerEvents,
   type ClientToServerEvents,
+  type ConnectionTestDto,
   type DashboardSummaryEvent,
   type DeviceStatusEvent,
   type GatewayStatusEvent,
@@ -19,6 +20,7 @@ interface Handlers {
   'device:status': (e: DeviceStatusEvent) => void;
   'gateway:status': (e: GatewayStatusEvent) => void;
   'dashboard:summary': (e: DashboardSummaryEvent) => void;
+  'connection-test:update': (e: ConnectionTestDto) => void;
 }
 type HandlerName = keyof Handlers;
 
@@ -40,6 +42,7 @@ export class RealtimeClient {
     'device:status': new Set(),
     'gateway:status': new Set(),
     'dashboard:summary': new Set(),
+    'connection-test:update': new Set(),
   };
   private readonly statusListeners = new Set<() => void>();
   private status: RealtimeStatus = 'idle';
@@ -87,6 +90,7 @@ export class RealtimeClient {
     socket.on(ServerEvents.DeviceStatus, (e) => this.dispatch('device:status', e));
     socket.on(ServerEvents.GatewayStatus, (e) => this.dispatch('gateway:status', e));
     socket.on(ServerEvents.DashboardSummary, (e) => this.dispatch('dashboard:summary', e));
+    socket.on(ServerEvents.ConnectionTest, (e) => this.dispatch('connection-test:update', e));
     this.socket = socket;
   }
 

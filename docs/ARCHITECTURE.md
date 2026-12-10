@@ -64,6 +64,7 @@ consumers.
 | `device-health` | status transitions, offline sweep, connectivity history | publishes `connectivity.changed` |
 | `realtime` | Socket.IO gateway, per-plant rooms, coalesced telemetry broadcast | consumes `telemetry.persisted`, `connectivity.changed`, `config.changed` |
 | `dashboard` | fleet and plant summaries | — |
+| `connection-tests` | gateway-executed connection tests: request publish, progress from `diagnostics/response`, deadlines | publishes `connection-test.updated` (consumed by `realtime`) |
 | `audit` | append-only audit records (written in the same transaction as the change) | — |
 | `health` | liveness/readiness | — |
 
@@ -124,6 +125,9 @@ erDiagram
   TAG ||--o{ TELEMETRY_READING : "hypertable"
   TAG ||--o| TAG_LATEST_VALUE : ""
   PLANT ||--o{ CONNECTIVITY_EVENT : ""
+  GATEWAY ||--o{ CONNECTION_TEST : "runs"
+  DEVICE |o--o{ CONNECTION_TEST : "null for unsaved settings"
+  USER |o--o{ CONNECTION_TEST : "requested by"
 
   USER {
     uuid id PK
@@ -165,6 +169,17 @@ erDiagram
     enum protocol
     jsonb protocol_config
     enum status
+  }
+  CONNECTION_TEST {
+    uuid id PK
+    uuid gateway_id FK "composite FK (gateway_id, plant_id)"
+    uuid device_id FK "nullable"
+    enum status "PENDING | RUNNING | SUCCEEDED | FAILED | TIMED_OUT"
+    jsonb config "settings tested"
+    jsonb steps
+    text error_code
+    timestamptz expires_at "deadline (CHECK > requested_at)"
+    timestamptz finished_at "set iff final status (CHECK)"
   }
   TAG {
     uuid id PK

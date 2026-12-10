@@ -3,8 +3,8 @@
 import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useState } from 'react';
-import { ChartLine, Pencil, Plus } from 'lucide-react';
-import type { DeviceDto, LatestReadingDto, TagDto } from '@industrix/contracts';
+import { ChartLine, Pencil, PlugZap, Plus } from 'lucide-react';
+import { describeProtocolConfig, type ConnectionTestDto, type DeviceDto, type LatestReadingDto, type TagDto } from '@industrix/contracts';
 import { PageContainer, PageHeader } from '@/components/layout/page';
 import { Button, buttonClasses } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -18,6 +18,9 @@ import { api } from '@/lib/api';
 import { ApiError } from '@/lib/api-error';
 import { formatDateTime, formatDuration } from '@/lib/format';
 import { qk } from '@/lib/query-keys';
+import { ConnectionTestDialog } from '../diagnostics/connection-test-dialog';
+import { ConnectionTestHistory } from '../diagnostics/connection-test-history';
+import { useConnectionTestRunner } from '../diagnostics/use-connection-test';
 import { ActivationButton } from '../shared/activation-button';
 import { ConnectivityEvents } from '../shared/connectivity-events';
 import { DEVICE_TYPE_LABELS, PROTOCOL_LABELS } from '../shared/labels';
@@ -26,6 +29,7 @@ import { TagFormModal } from '../tags/tag-form';
 import { TagsTable } from '../tags/tags-table';
 import { LatestValuesGrid } from '../telemetry/latest-values';
 import { DeviceFormModal } from './device-form';
+import { PROTOCOL_HELP, describeFields } from './protocol-fields';
 
 function DeviceTags({ device, canManage }: { device: DeviceDto; canManage: boolean }) {
   const [creating, setCreating] = useState(false);
@@ -67,6 +71,49 @@ function DeviceLatest({ deviceId }: { deviceId: string }) {
   return <LatestValuesGrid readings={q.data} />;
 }
 
+/** Saved protocol settings (read-only), recent connection tests and the test launcher. */
+export function DeviceConnection({ device, canTest }: { device: DeviceDto; canTest: boolean }) {
+  const runner = useConnectionTestRunner();
+  const [open, setOpen] = useState(false);
+  const fields = describeFields(device.protocol, device.protocolConfig);
+  const testable = device.protocol !== 'MQTT';
+  const request = { deviceId: device.id };
+  const startTest = () => {
+    runner.run(request);
+    setOpen(true);
+  };
+  const openRun = (t: ConnectionTestDto) => {
+    runner.show(t.id, request);
+    setOpen(true);
+  };
+  return (
+    <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+      <Card title="Protocol settings" description={`${PROTOCOL_LABELS[device.protocol]} · ${describeProtocolConfig(device.protocol, device.protocolConfig)}`}>
+        {fields.length === 0 ? (
+          <p className="text-base text-text-muted">{PROTOCOL_HELP[device.protocol]}</p>
+        ) : (
+          <DescriptionList columns={2} items={fields.map((f) => ({ label: f.label, value: <span className="font-mono text-sm">{f.value}</span> }))} />
+        )}
+      </Card>
+      <Card
+        title="Connection tests"
+        description="Run by the gateway with read-only requests to check that it can reach this device."
+        className="lg:col-span-2"
+        bodyClassName="p-0"
+        actions={canTest && testable && <Button size="sm" icon={<PlugZap className="size-3.5" />} onClick={startTest}>Test connection</Button>}
+      >
+        <ConnectionTestHistory deviceId={device.id} onOpen={openRun} />
+      </Card>
+      <ConnectionTestDialog
+        open={open}
+        onOpenChange={setOpen}
+        runner={runner}
+        context={{ gateway: device.gateway.code, protocol: device.protocol, config: device.protocolConfig, device: device.code }}
+      />
+    </div>
+  );
+}
+
 export function DeviceDetail({ id }: { id: string }) {
   const canManage = useCan('devices:manage');
   const [editing, setEditing] = useState(false);
@@ -81,7 +128,6 @@ export function DeviceDetail({ id }: { id: string }) {
   }
   if (!q.data) return <PageContainer><LoadingState label="Loading device" /></PageContainer>;
   const d = q.data;
-  const config = Object.entries(d.protocolConfig).sort(([a], [b]) => a.localeCompare(b));
 
   return (
     <PageContainer>
@@ -128,6 +174,7 @@ export function DeviceDetail({ id }: { id: string }) {
             />
           </Card>
         </div>
+        <DeviceConnection device={d} canTest={canManage} />
         <Card title="Latest values" description="Snapshot plus live updates. Values turn stale after three missed polls or when the device goes offline.">
           <DeviceLatest deviceId={d.id} />
         </Card>
@@ -135,17 +182,6 @@ export function DeviceDetail({ id }: { id: string }) {
           <Tabs
             tabs={[
               { value: 'tags', label: `Tags (${d.tagCount})`, content: <DeviceTags device={d} canManage={canManage} /> },
-              {
-                value: 'protocol',
-                label: 'Protocol settings',
-                content: config.length === 0 ? (
-                  <EmptyState title="No protocol settings" description="Addressing such as host, port or unit id can be stored for the gateway configuration." />
-                ) : (
-                  <div className="p-4">
-                    <DescriptionList items={config.map(([k, v]) => ({ label: k, value: <span className="font-mono text-sm">{String(v)}</span> }))} />
-                  </div>
-                ),
-              },
               { value: 'events', label: 'Connectivity', content: <ConnectivityEvents filter={{ deviceId: d.id }} /> },
             ]}
           />

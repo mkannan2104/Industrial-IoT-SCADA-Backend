@@ -3,6 +3,7 @@ import { MAX_MQTT_PAYLOAD_BYTES } from '@industrix/contracts';
 import { MessageRejectedError } from '../telemetry/ingestion-errors.js';
 import { stub } from '../../../test/support/doubles.js';
 import { TelemetryIngestionService } from '../telemetry/telemetry-ingestion.service.js';
+import { ConnectionTestsService } from '../connection-tests/connection-tests.service.js';
 import { MqttMessageHandler } from './mqtt-message-handler.js';
 
 const msg = (topic: string, payload: unknown, retain = false) => ({
@@ -18,8 +19,9 @@ function setup() {
     ingestHeartbeat: vi.fn<TelemetryIngestionService['ingestHeartbeat']>().mockResolvedValue(undefined),
     ingestStatus: vi.fn<TelemetryIngestionService['ingestStatus']>().mockResolvedValue(undefined),
   };
-  const handler = new MqttMessageHandler(stub(TelemetryIngestionService, ingestion));
-  return { ingestion, handler };
+  const tests = { handleEvent: vi.fn<ConnectionTestsService['handleEvent']>().mockResolvedValue(undefined) };
+  const handler = new MqttMessageHandler(stub(TelemetryIngestionService, ingestion), stub(ConnectionTestsService, tests));
+  return { ingestion, tests, handler };
 }
 
 const rejectionCode = async (p: Promise<unknown>) => {
@@ -32,6 +34,26 @@ const rejectionCode = async (p: Promise<unknown>) => {
 };
 
 describe('MqttMessageHandler', () => {
+  const requestId = '0b5c2f8e-6a1d-4d8b-9a54-2f1f6c7d8e90';
+
+  it('routes connection-test events from the diagnostics response topic', async () => {
+    const { tests, handler } = setup();
+    const event = { requestId, type: 'step', ts: '2026-12-10T10:00:00Z', step: { key: 'serial.open', label: 'Open serial port', status: 'passed' } };
+    await handler.handle(msg('industrix/v1/PA/GW-1/diagnostics/response', event));
+    expect(tests.handleEvent).toHaveBeenCalledWith(
+      { plantCode: 'PA', gatewayCode: 'GW-1' },
+      expect.objectContaining({ requestId, type: 'step' }),
+      new Date('2026-12-10T10:00:00Z'),
+    );
+  });
+
+  it('rejects malformed connection-test events and never accepts the request topic', async () => {
+    const { tests, handler } = setup();
+    expect(await rejectionCode(handler.handle(msg('industrix/v1/PA/GW-1/diagnostics/response', { requestId, type: 'nope' })))).toBe('SCHEMA_VIOLATION');
+    expect(await rejectionCode(handler.handle(msg('industrix/v1/PA/GW-1/diagnostics/request', { requestId })))).toBe('INVALID_TOPIC');
+    expect(tests.handleEvent).not.toHaveBeenCalled();
+  });
+
   it('routes telemetry with the device from the topic', async () => {
     const { ingestion, handler } = setup();
     await handler.handle(msg('industrix/v1/PA/GW-1/EM-1/telemetry', { ts: '2026-12-10T10:00:00Z', readings: [{ tag: 'voltage', value: 1 }] }));

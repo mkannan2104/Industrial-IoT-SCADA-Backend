@@ -30,7 +30,7 @@ export async function createTopology(t: TestApp, token: string, codes: { plant: 
     .http()
     .post('/api/v1/devices')
     .set(auth(token))
-    .send({ gatewayId: gateway.body.data.gateway.id, code: codes.device, name: 'Main incomer meter', type: 'ENERGY_METER', protocol: 'MODBUS_TCP', offlineTimeoutSeconds: 10 })
+    .send({ gatewayId: gateway.body.data.gateway.id, code: codes.device, name: 'Main incomer meter', type: 'ENERGY_METER', protocol: 'MODBUS_TCP', protocolConfig: { host: '10.20.0.15', unitId: 1 }, offlineTimeoutSeconds: 10 })
     .expect(201);
   const tags: Topology['tags'] = {};
   for (const tag of ENERGY_TAGS) {
