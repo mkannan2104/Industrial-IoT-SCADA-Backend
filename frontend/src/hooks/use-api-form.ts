@@ -1,0 +1,28 @@
+'use client';
+
+import { useState } from 'react';
+import type { FieldValues, Path, UseFormSetError } from 'react-hook-form';
+import { ApiError, errorMessage } from '@/lib/api-error';
+
+/**
+ * Maps an API error onto a react-hook-form instance: field issues (`details[].path`) become field errors,
+ * anything else becomes a form-level message. Returns the form-level message (or null).
+ */
+export function applyApiError<T extends FieldValues>(err: unknown, setError: UseFormSetError<T>, knownFields: readonly string[]): string | null {
+  if (err instanceof ApiError) {
+    const issues = err.fieldIssues;
+    const unmatched: string[] = [];
+    for (const issue of issues) {
+      const field = issue.path.split('.')[0] ?? '';
+      if (knownFields.includes(field)) setError(field as Path<T>, { type: 'server', message: issue.message });
+      else unmatched.push(issue.path ? `${issue.path}: ${issue.message}` : issue.message);
+    }
+    if (issues.length > 0 && unmatched.length === 0) return null;
+    return unmatched.length > 0 ? unmatched.join('; ') : err.message;
+  }
+  return errorMessage(err);
+}
+
+export function useFormAlert() {
+  return useState<string | null>(null);
+}

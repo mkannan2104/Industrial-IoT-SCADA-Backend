@@ -1,0 +1,137 @@
+@import 'tailwindcss';
+
+/*
+ * INDUSTRIX design tokens.
+ * Neutral zinc greys, one restrained teal accent, muted status colours.
+ * Components only use these semantic tokens, never raw palette values.
+ */
+:root {
+  --ix-bg: #f4f4f5;
+  --ix-surface: #ffffff;
+  --ix-surface-muted: #fafafa;
+  --ix-surface-sunken: #f4f4f5;
+  --ix-border: #e4e4e7;
+  --ix-border-strong: #d4d4d8;
+  --ix-text: #18181b;
+  --ix-text-muted: #52525b;
+  --ix-text-subtle: #71717a;
+  --ix-accent: #0f766e;
+  --ix-accent-hover: #115e59;
+  --ix-accent-soft: #f0fdfa;
+  --ix-accent-fg: #ffffff;
+  --ix-focus: #0f766e;
+
+  --ix-online: #15803d;
+  --ix-online-soft: #f0fdf4;
+  --ix-offline: #b91c1c;
+  --ix-offline-soft: #fef2f2;
+  --ix-unknown: #71717a;
+  --ix-unknown-soft: #f4f4f5;
+  --ix-warn: #b45309;
+  --ix-warn-soft: #fffbeb;
+  --ix-alarm: #b91c1c;
+  --ix-alarm-soft: #fef2f2;
+  --ix-info: #334155;
+  --ix-info-soft: #f1f5f9;
+
+  --ix-sidebar: #18181b;
+  --ix-sidebar-text: #d4d4d8;
+  --ix-sidebar-muted: #a1a1aa;
+  --ix-sidebar-active: #27272a;
+
+  --ix-chart-1: #0f766e;
+  --ix-chart-2: #b45309;
+  --ix-chart-3: #4338ca;
+  --ix-chart-4: #be185d;
+  --ix-chart-5: #15803d;
+  --ix-chart-6: #475569;
+  --ix-chart-7: #a16207;
+  --ix-chart-8: #0369a1;
+}
+
+@theme inline {
+  --color-bg: var(--ix-bg);
+  --color-surface: var(--ix-surface);
+  --color-surface-muted: var(--ix-surface-muted);
+  --color-surface-sunken: var(--ix-surface-sunken);
+  --color-border: var(--ix-border);
+  --color-border-strong: var(--ix-border-strong);
+  --color-text: var(--ix-text);
+  --color-text-muted: var(--ix-text-muted);
+  --color-text-subtle: var(--ix-text-subtle);
+  --color-accent: var(--ix-accent);
+  --color-accent-hover: var(--ix-accent-hover);
+  --color-accent-soft: var(--ix-accent-soft);
+  --color-accent-fg: var(--ix-accent-fg);
+  --color-focus: var(--ix-focus);
+  --color-online: var(--ix-online);
+  --color-online-soft: var(--ix-online-soft);
+  --color-offline: var(--ix-offline);
+  --color-offline-soft: var(--ix-offline-soft);
+  --color-unknown: var(--ix-unknown);
+  --color-unknown-soft: var(--ix-unknown-soft);
+  --color-warn: var(--ix-warn);
+  --color-warn-soft: var(--ix-warn-soft);
+  --color-alarm: var(--ix-alarm);
+  --color-alarm-soft: var(--ix-alarm-soft);
+  --color-info: var(--ix-info);
+  --color-info-soft: var(--ix-info-soft);
+  --color-sidebar: var(--ix-sidebar);
+  --color-sidebar-text: var(--ix-sidebar-text);
+  --color-sidebar-muted: var(--ix-sidebar-muted);
+  --color-sidebar-active: var(--ix-sidebar-active);
+
+  --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+
+  /* Typography scale */
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1rem;
+  --text-sm: 0.8125rem;
+  --text-sm--line-height: 1.25rem;
+  --text-base: 0.875rem;
+  --text-base--line-height: 1.375rem;
+  --text-lg: 1rem;
+  --text-lg--line-height: 1.5rem;
+  --text-xl: 1.25rem;
+  --text-xl--line-height: 1.75rem;
+  --text-2xl: 1.5rem;
+  --text-2xl--line-height: 2rem;
+
+  /* Radius scale */
+  --radius-sm: 3px;
+  --radius-md: 5px;
+  --radius-lg: 8px;
+
+  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.04);
+  --shadow-md: 0 4px 12px -2px rgb(0 0 0 / 0.12);
+}
+
+html,
+body {
+  background: var(--ix-bg);
+  color: var(--ix-text);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+}
+
+* {
+  border-color: var(--ix-border);
+}
+
+:focus-visible {
+  outline: 2px solid var(--ix-focus);
+  outline-offset: 2px;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

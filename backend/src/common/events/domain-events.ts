@@ -41,13 +41,16 @@ type Handler<K extends DomainEventName> = (payload: DomainEvents[K]) => void | P
 @Injectable()
 export class DomainEventBus {
   private readonly logger = new Logger(DomainEventBus.name);
-  private readonly handlers = new Map<DomainEventName, Set<Handler<DomainEventName>>>();
+  private readonly handlers: { [K in DomainEventName]: Set<Handler<K>> } = {
+    'telemetry.persisted': new Set(),
+    'connectivity.changed': new Set(),
+    'config.changed': new Set(),
+  };
 
   on<K extends DomainEventName>(event: K, handler: Handler<K>): () => void {
-    const set = this.handlers.get(event) ?? new Set();
-    set.add(handler as Handler<DomainEventName>);
-    this.handlers.set(event, set);
-    return () => set.delete(handler as Handler<DomainEventName>);
+    const set: Set<Handler<K>> = this.handlers[event];
+    set.add(handler);
+    return () => set.delete(handler);
   }
 
   /**
@@ -55,7 +58,8 @@ export class DomainEventBus {
    * producer or other handlers: by the time an event is emitted, the state change is committed.
    */
   emit<K extends DomainEventName>(event: K, payload: DomainEvents[K]): void {
-    for (const handler of this.handlers.get(event) ?? []) {
+    const set: Set<Handler<K>> = this.handlers[event];
+    for (const handler of set) {
       try {
         const result = handler(payload);
         if (result instanceof Promise) {

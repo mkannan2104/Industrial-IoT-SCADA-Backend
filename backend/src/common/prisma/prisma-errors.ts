@@ -20,8 +20,8 @@ export function isTransientDbError(err: unknown): boolean {
   }
   if (err instanceof Prisma.PrismaClientUnknownRequestError) return true;
   if (err instanceof Error) {
-    const code = (err as { code?: string }).code;
-    return ['ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'EPIPE', '57P01', '57P03', '53300', '08006', '08001'].includes(code ?? '');
+    const code = 'code' in err && typeof err.code === 'string' ? err.code : '';
+    return ['ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'EPIPE', '57P01', '57P03', '53300', '08006', '08001'].includes(code);
   }
   return false;
 }

@@ -11,8 +11,11 @@ export const passwordSchema = z
     message: 'Must contain upper-case, lower-case letters and a digit',
   });
 
+/** Normalised (trimmed, lower-cased) before the format check, so pasted addresses with stray spaces are accepted. */
+export const emailSchema = z.string().trim().toLowerCase().pipe(z.email('Enter a valid email address').max(254));
+
 export const loginSchema = z.object({
-  email: z.email('Enter a valid email address').trim().toLowerCase(),
+  email: emailSchema,
   password: z.string().min(1, 'Password is required').max(128),
 });
 export type LoginInput = z.infer<typeof loginSchema>;

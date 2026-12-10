@@ -5,9 +5,11 @@ import { topics } from '@industrix/contracts';
 import { APP_CONFIG } from '../../config/config.module.js';
 import type { AppConfig } from '../../config/app-config.js';
 import { Errors } from '../../common/http/app-exception.js';
-import { DYNSEC_RESPONSE_TOPIC, DYNSEC_TOPIC, gatewayRoleName, type DynsecCommand, type DynsecResponse } from './dynsec.js';
+import { sleep } from '../../common/utils/backoff.js';
+import { DYNSEC_RESPONSE_TOPIC, DYNSEC_TOPIC, dynsecResponsesSchema, gatewayRoleName, type DynsecCommand, type DynsecResponse } from './dynsec.js';
 
 const COMMAND_TIMEOUT_MS = 5_000;
+const CONNECT_WAIT_MS = 3_000;
 const MAX_PENDING = 256;
 
 export class BrokerCommandError extends Error {
@@ -79,8 +81,8 @@ export class BrokerProvisioningService implements OnModuleInit, OnModuleDestroy 
       ['Client already exists'],
     );
     if (created.error) {
-      await this.run({ command: 'setClientPassword', username: gatewayCode, password });
-      await this.run({ command: 'addClientRole', username: gatewayCode, rolename, priority: 0 }, ['Client is already in this role']);
+      // Repair an existing client: reset password and role list in one command, then make sure it is enabled.
+      await this.run({ command: 'modifyClient', username: gatewayCode, password, roles: [{ rolename, priority: 0 }] });
       await this.run({ command: 'enableClient', username: gatewayCode });
     }
   }
@@ -102,13 +104,20 @@ export class BrokerProvisioningService implements OnModuleInit, OnModuleDestroy 
     return res;
   }
 
-  private send(cmd: DynsecCommand): Promise<DynsecResponse> {
+  /** Waits briefly for the provisioning connection (e.g. right after start-up or a broker restart). */
+  private async waitForConnection(timeoutMs: number): Promise<void> {
+    const deadline = Date.now() + timeoutMs;
+    while (!this.client?.connected && Date.now() < deadline) await sleep(100);
+  }
+
+  private async send(cmd: DynsecCommand): Promise<DynsecResponse> {
+    await this.waitForConnection(CONNECT_WAIT_MS);
     const client = this.client;
     if (!client?.connected) {
-      return Promise.reject(Errors.serviceUnavailable('BROKER_UNAVAILABLE', 'The MQTT broker is not reachable; try again shortly'));
+      throw Errors.serviceUnavailable('BROKER_UNAVAILABLE', 'The MQTT broker is not reachable; try again shortly');
     }
     if (this.pending.size >= MAX_PENDING) {
-      return Promise.reject(Errors.serviceUnavailable('BROKER_BUSY', 'Too many pending broker operations'));
+      throw Errors.serviceUnavailable('BROKER_BUSY', 'Too many pending broker operations');
     }
     const correlationData = randomUUID();
     return new Promise<DynsecResponse>((resolve, reject) => {
@@ -127,14 +136,19 @@ export class BrokerProvisioningService implements OnModuleInit, OnModuleDestroy 
   }
 
   private handleResponses(payload: Buffer): void {
-    let parsed: { responses?: DynsecResponse[] };
+    let raw: unknown;
     try {
-      parsed = JSON.parse(payload.toString('utf8')) as { responses?: DynsecResponse[] };
+      raw = JSON.parse(payload.toString('utf8'));
     } catch (err) {
       this.logger.error({ err }, 'Unparseable dynamic-security response');
       return;
     }
-    for (const r of parsed.responses ?? []) {
+    const parsed = dynsecResponsesSchema.safeParse(raw);
+    if (!parsed.success) {
+      this.logger.error({ issues: parsed.error.issues.slice(0, 3) }, 'Unexpected dynamic-security response shape');
+      return;
+    }
+    for (const r of parsed.data.responses) {
       const p = r.correlationData ? this.pending.get(r.correlationData) : undefined;
       if (!p) continue;
       clearTimeout(p.timer);

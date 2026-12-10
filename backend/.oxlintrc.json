@@ -1,6 +1,12 @@
 {
   "$schema": "../node_modules/oxlint/configuration_schema.json",
-  "plugins": ["typescript", "unicorn", "oxc", "import", "vitest"],
+  "plugins": [
+    "typescript",
+    "unicorn",
+    "oxc",
+    "import",
+    "vitest"
+  ],
   "categories": {
     "correctness": "error",
     "suspicious": "warn"
@@ -13,14 +19,42 @@
     "no-empty": "error",
     "no-console": "error",
     "import/no-cycle": "error",
-    "unicorn/no-array-sort": "off"
+    "unicorn/no-array-sort": "off",
+    "typescript/no-extraneous-class": [
+      "warn",
+      {
+        "allowWithDecorator": true
+      }
+    ],
+    "eslint/no-underscore-dangle": [
+      "warn",
+      {
+        "allow": [
+          "_count",
+          "_all",
+          "_max",
+          "_min",
+          "_avg",
+          "_sum"
+        ]
+      }
+    ]
   },
-  "env": { "node": true },
-  "ignorePatterns": ["src/generated/**", "dist/**"],
+  "env": {
+    "node": true
+  },
+  "ignorePatterns": [
+    "src/generated/**",
+    "dist/**"
+  ],
   "overrides": [
     {
-      "files": ["src/cli/**/*.ts"],
-      "rules": { "no-console": "off" }
+      "files": [
+        "src/cli/**/*.ts"
+      ],
+      "rules": {
+        "no-console": "off"
+      }
     }
   ]
 }
