@@ -16,15 +16,27 @@ import {
   type DeviceType,
 } from './enums.js';
 
+import { parseProtocolConfig, type ProtocolConfig } from './protocols.js';
+
 /**
- * Protocol-specific addressing that the edge gateway uses to reach the device.
- * Stored for configuration management; the platform never connects to field devices itself.
+ * Transport shape of protocol settings. The settings are validated per protocol (see protocols.ts); the edge
+ * gateway uses them to reach the device. The platform itself never connects to field devices.
  */
 export const protocolConfigSchema = z
   .record(z.string().trim().min(1).max(64), z.union([z.string().max(256), z.number(), z.boolean()]))
   .refine((m) => Object.keys(m).length <= 32, 'At most 32 protocol settings');
 
 const optionalText = (max: number) => z.string().trim().max(max);
+
+/** Reports protocol-specific problems at `protocolConfig.<field>` so forms can show them next to the input. */
+function checkProtocolConfig(v: { protocol?: DeviceProtocol; protocolConfig?: unknown }, ctx: z.RefinementCtx): void {
+  if (!v.protocol || v.protocolConfig === undefined) return;
+  const result = parseProtocolConfig(v.protocol, v.protocolConfig);
+  if (result.success) return;
+  for (const issue of result.issues) {
+    ctx.addIssue({ code: 'custom', path: ['protocolConfig', ...(issue.path ? issue.path.split('.') : [])], message: issue.message });
+  }
+}
 
 export const createDeviceSchema = z.object({
   gatewayId: z.uuid('Select a gateway'),
@@ -38,7 +50,7 @@ export const createDeviceSchema = z.object({
   serialNumber: optionalText(120).optional(),
   protocolConfig: protocolConfigSchema.default({}),
   offlineTimeoutSeconds: offlineTimeoutSchema.optional(),
-});
+}).superRefine(checkProtocolConfig);
 export type CreateDeviceInput = z.infer<typeof createDeviceSchema>;
 
 /** Device code and gateway are immutable because they are part of the telemetry topic. */
@@ -55,7 +67,8 @@ export const updateDeviceSchema = z
     offlineTimeoutSeconds: offlineTimeoutSchema.nullable(),
   })
   .partial()
-  .refine((v) => Object.keys(v).length > 0, 'Provide at least one field');
+  .refine((v) => Object.keys(v).length > 0, 'Provide at least one field')
+  .superRefine(checkProtocolConfig);
 export type UpdateDeviceInput = z.infer<typeof updateDeviceSchema>;
 
 export const DEVICE_SORT_FIELDS = ['code', 'name', 'lastSeenAt', 'createdAt'] as const;
@@ -79,7 +92,8 @@ export interface DeviceDto {
   manufacturer: string | null;
   model: string | null;
   serialNumber: string | null;
-  protocolConfig: Record<string, string | number | boolean>;
+  /** Validated settings for `protocol`, defaults applied (see protocols.ts). */
+  protocolConfig: ProtocolConfig;
   gateway: { id: string; code: string; name: string };
   plant: { id: string; code: string; name: string };
   status: ConnectivityStatus;

@@ -139,9 +139,9 @@ export function History() {
 
         <div className="flex min-w-0 flex-col gap-5">
           <Card>
-            <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-              <DateRangePicker value={range} onChange={setRange} />
-              <div className="flex gap-2">
+            <div className="flex flex-col gap-3 xl:flex-row xl:flex-wrap xl:items-end xl:justify-between">
+              <DateRangePicker value={range} onChange={setRange} className="min-w-0" />
+              <div className="flex shrink-0 gap-2">
                 <Button variant="primary" icon={<Search className="size-3.5" />} onClick={load} loading={q.isFetching}>Show history</Button>
                 <Button
                   icon={<Download className="size-3.5" />}
@@ -174,8 +174,9 @@ export function History() {
                 title="Trend"
                 meta={<span className="inline-flex items-center gap-2"><Badge tone="info" dot={false}>{q.data.mode === 'raw' ? 'Raw' : 'Aggregated'}</Badge>{formatBucket(q.data.bucketSeconds)}</span>}
                 empty={chartSeries.every((s) => s.points.length === 0)}
+                height="26rem"
               >
-                <TimeSeriesChart series={chartSeries} domain={[Date.parse(q.data.from), Date.parse(q.data.to)]} longRange={longRange} height={360} />
+                <TimeSeriesChart series={chartSeries} domain={[Date.parse(q.data.from), Date.parse(q.data.to)]} longRange={longRange} />
               </ChartContainer>
               <Card title="Statistics" bodyClassName="p-0">
                 <DataTable

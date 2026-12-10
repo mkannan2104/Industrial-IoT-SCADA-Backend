@@ -28,6 +28,8 @@ export const envSchema = z.object({
   /** Disables the MQTT subscriber (provisioning still works). Used by some tests. */
   MQTT_INGESTION_ENABLED: bool.default(true),
   DEVICE_OFFLINE_TIMEOUT_SECONDS: z.coerce.number().int().min(10).max(86_400).default(30),
+  /** Deadline for a gateway to finish a connection test (it must also accept it in this time). */
+  CONNECTION_TEST_TIMEOUT_SECONDS: z.coerce.number().int().min(5).max(300).default(45),
   HEALTH_SWEEP_INTERVAL_MS: z.coerce.number().int().min(500).max(60_000).default(5000),
   TELEMETRY_MAX_AGE_SECONDS: z.coerce.number().int().min(60).default(604_800),
   TELEMETRY_MAX_FUTURE_SKEW_SECONDS: z.coerce.number().int().min(0).max(3600).default(300),
@@ -44,7 +46,7 @@ export interface AppConfig {
   http: { corsOrigins: string[]; trustProxyHops: number; swaggerEnabled: boolean };
   auth: { accessSecret: string; accessTtlSeconds: number; refreshTtlDays: number; cookieSecure: boolean };
   mqtt: { url: string; username: string; password: string; clientId: string; ingestionEnabled: boolean };
-  health: { defaultOfflineTimeoutSeconds: number; sweepIntervalMs: number };
+  health: { defaultOfflineTimeoutSeconds: number; sweepIntervalMs: number; connectionTestTimeoutSeconds: number };
   telemetry: { maxAgeSeconds: number; maxFutureSkewSeconds: number };
   realtime: { flushIntervalMs: number };
 }
@@ -84,7 +86,11 @@ export function buildConfig(source: NodeJS.ProcessEnv = process.env): AppConfig 
       clientId: e.MQTT_CLIENT_ID,
       ingestionEnabled: e.MQTT_INGESTION_ENABLED,
     },
-    health: { defaultOfflineTimeoutSeconds: e.DEVICE_OFFLINE_TIMEOUT_SECONDS, sweepIntervalMs: e.HEALTH_SWEEP_INTERVAL_MS },
+    health: {
+      defaultOfflineTimeoutSeconds: e.DEVICE_OFFLINE_TIMEOUT_SECONDS,
+      sweepIntervalMs: e.HEALTH_SWEEP_INTERVAL_MS,
+      connectionTestTimeoutSeconds: e.CONNECTION_TEST_TIMEOUT_SECONDS,
+    },
     telemetry: { maxAgeSeconds: e.TELEMETRY_MAX_AGE_SECONDS, maxFutureSkewSeconds: e.TELEMETRY_MAX_FUTURE_SKEW_SECONDS },
     realtime: { flushIntervalMs: e.REALTIME_FLUSH_INTERVAL_MS },
   };

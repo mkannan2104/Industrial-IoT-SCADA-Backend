@@ -26,7 +26,7 @@ export function toLocalInput(d: Date): string {
 export function DateRangePicker({ value, onChange, className }: { value: DateRange; onChange: (r: DateRange) => void; className?: string }) {
   const id = useId();
   return (
-    <div className={cn('flex flex-col gap-2 sm:flex-row sm:items-end', className)}>
+    <div className={cn('flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-end', className)}>
       <div className="flex flex-col gap-1">
         <label htmlFor={`${id}-from`} className="text-sm font-medium text-text-muted">
           From
@@ -51,7 +51,7 @@ export function DateRangePicker({ value, onChange, className }: { value: DateRan
           onChange={(e) => e.target.value && onChange({ ...value, to: new Date(e.target.value) })}
         />
       </div>
-      <div className="flex gap-1" role="group" aria-label="Quick ranges">
+      <div className="flex flex-wrap gap-1" role="group" aria-label="Quick ranges">
         {QUICK_RANGES.map((q) => (
           <button
             key={q.label}
@@ -60,7 +60,7 @@ export function DateRangePicker({ value, onChange, className }: { value: DateRan
               const to = new Date();
               onChange({ from: new Date(to.getTime() - q.ms), to });
             }}
-            className="h-8 rounded-md border border-border-strong bg-surface px-2.5 text-sm text-text-muted hover:bg-surface-sunken hover:text-text"
+            className="h-8 shrink-0 whitespace-nowrap rounded-md border border-border-strong bg-surface px-2.5 text-sm text-text-muted hover:bg-surface-sunken hover:text-text"
           >
             Last {q.label}
           </button>

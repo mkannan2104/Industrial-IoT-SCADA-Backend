@@ -56,5 +56,5 @@ export function PageHeader({ title, description, breadcrumbs, actions, meta }: {
 }
 
 export function PageContainer({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn('mx-auto w-full max-w-[1400px] px-4 py-5 sm:px-6', className)}>{children}</div>;
+  return <div className={cn('mx-auto w-full max-w-[100rem] px-4 py-5 sm:px-6', className)}>{children}</div>;
 }

@@ -70,6 +70,7 @@ model User {
   plantAssignments PlantAssignment[]
   refreshTokens    RefreshToken[]
   auditLogs        AuditLog[]
+  connectionTests  ConnectionTest[]
 
   @@map("users")
 }
@@ -153,8 +154,9 @@ model Gateway {
   createdAt             DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt             DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  plant   Plant    @relation(fields: [plantId], references: [id], onDelete: Restrict)
-  devices Device[]
+  plant           Plant            @relation(fields: [plantId], references: [id], onDelete: Restrict)
+  devices         Device[]
+  connectionTests ConnectionTest[]
 
   /// Target of the composite foreign key that keeps device.plant_id consistent with its gateway.
   @@unique([id, plantId])
@@ -186,9 +188,10 @@ model Device {
   createdAt             DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt             DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  gateway Gateway @relation(fields: [gatewayId, plantId], references: [id, plantId], onDelete: Restrict)
-  plant   Plant   @relation(fields: [plantId], references: [id], onDelete: Restrict)
-  tags    Tag[]
+  gateway         Gateway          @relation(fields: [gatewayId, plantId], references: [id, plantId], onDelete: Restrict)
+  plant           Plant            @relation(fields: [plantId], references: [id], onDelete: Restrict)
+  tags            Tag[]
+  connectionTests ConnectionTest[]
 
   @@unique([gatewayId, code])
   @@unique([id, plantId])
@@ -299,4 +302,44 @@ model AuditLog {
   @@index([plantId, occurredAt(sort: Desc)])
   @@index([action])
   @@map("audit_logs")
+}
+
+enum ConnectionTestStatus {
+  PENDING
+  RUNNING
+  SUCCEEDED
+  FAILED
+  TIMED_OUT
+}
+
+/// Gateway-executed connection test of a device (or of unsaved settings). Steps arrive as MQTT events.
+model ConnectionTest {
+  id            String               @id @default(uuid()) @db.Uuid
+  plantId       String               @map("plant_id") @db.Uuid
+  gatewayId     String               @map("gateway_id") @db.Uuid
+  deviceId      String?              @map("device_id") @db.Uuid
+  protocol      DeviceProtocol
+  /// Settings that were tested (validated, defaults applied). Never contains secrets.
+  config        Json                 @default("{}")
+  status        ConnectionTestStatus @default(PENDING)
+  steps         Json                 @default("[]")
+  summary       String?              @db.VarChar(500)
+  errorCode     String?              @map("error_code") @db.VarChar(64)
+  errorMessage  String?              @map("error_message") @db.VarChar(500)
+  errorHint     String?              @map("error_hint") @db.VarChar(1000)
+  metrics       Json                 @default("{}")
+  requestedById String?              @map("requested_by_id") @db.Uuid
+  requestedAt   DateTime             @default(now()) @map("requested_at") @db.Timestamptz(3)
+  acceptedAt    DateTime?            @map("accepted_at") @db.Timestamptz(3)
+  finishedAt    DateTime?            @map("finished_at") @db.Timestamptz(3)
+  expiresAt     DateTime             @map("expires_at") @db.Timestamptz(3)
+
+  gateway     Gateway @relation(fields: [gatewayId, plantId], references: [id, plantId], onDelete: Cascade)
+  device      Device? @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  requestedBy User?   @relation(fields: [requestedById], references: [id], onDelete: SetNull)
+
+  @@index([deviceId, requestedAt(sort: Desc)])
+  @@index([gatewayId, requestedAt(sort: Desc)])
+  @@index([status, expiresAt])
+  @@map("connection_tests")
 }

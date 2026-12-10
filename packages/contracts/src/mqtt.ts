@@ -8,6 +8,8 @@ import { DATA_QUALITIES } from './enums.js';
  *   industrix/v1/{plantCode}/{gatewayCode}/heartbeat              gateway heartbeat (QoS 1)
  *   industrix/v1/{plantCode}/{gatewayCode}/status                 online/offline, used as Last Will (QoS 1, retained)
  *   industrix/v1/{plantCode}/{gatewayCode}/{deviceCode}/telemetry device readings (QoS 1)
+ *   industrix/v1/{plantCode}/{gatewayCode}/diagnostics/request    platform → gateway connection-test request (QoS 1)
+ *   industrix/v1/{plantCode}/{gatewayCode}/diagnostics/response   gateway → platform test progress/result (QoS 1)
  */
 export const MQTT_TOPIC_ROOT = 'industrix/v1';
 
@@ -15,6 +17,7 @@ export const MQTT_SUBSCRIPTIONS = [
   `${MQTT_TOPIC_ROOT}/+/+/heartbeat`,
   `${MQTT_TOPIC_ROOT}/+/+/status`,
   `${MQTT_TOPIC_ROOT}/+/+/+/telemetry`,
+  `${MQTT_TOPIC_ROOT}/+/+/diagnostics/response`,
 ] as const;
 
 export const topics = {
@@ -23,12 +26,15 @@ export const topics = {
   status: (plantCode: string, gatewayCode: string) => `${MQTT_TOPIC_ROOT}/${plantCode}/${gatewayCode}/status`,
   telemetry: (plantCode: string, gatewayCode: string, deviceCode: string) =>
     `${MQTT_TOPIC_ROOT}/${plantCode}/${gatewayCode}/${deviceCode}/telemetry`,
+  diagnosticsRequest: (plantCode: string, gatewayCode: string) => `${MQTT_TOPIC_ROOT}/${plantCode}/${gatewayCode}/diagnostics/request`,
+  diagnosticsResponse: (plantCode: string, gatewayCode: string) => `${MQTT_TOPIC_ROOT}/${plantCode}/${gatewayCode}/diagnostics/response`,
 };
 
 export type ParsedTopic =
   | { kind: 'heartbeat'; plantCode: string; gatewayCode: string }
   | { kind: 'status'; plantCode: string; gatewayCode: string }
-  | { kind: 'telemetry'; plantCode: string; gatewayCode: string; deviceCode: string };
+  | { kind: 'telemetry'; plantCode: string; gatewayCode: string; deviceCode: string }
+  | { kind: 'diagnostics'; plantCode: string; gatewayCode: string };
 
 /** Parses an incoming topic. Returns null for anything outside the documented namespace. */
 export function parseTopic(topic: string): ParsedTopic | null {
@@ -39,6 +45,9 @@ export function parseTopic(topic: string): ParsedTopic | null {
   const leaf = parts[parts.length - 1];
   if (parts.length === 5 && (leaf === 'heartbeat' || leaf === 'status')) {
     return { kind: leaf, plantCode: parts[2]!, gatewayCode: parts[3]! };
+  }
+  if (parts.length === 6 && parts[4] === 'diagnostics' && leaf === 'response') {
+    return { kind: 'diagnostics', plantCode: parts[2]!, gatewayCode: parts[3]! };
   }
   if (parts.length === 6 && leaf === 'telemetry') {
     return { kind: 'telemetry', plantCode: parts[2]!, gatewayCode: parts[3]!, deviceCode: parts[4]! };

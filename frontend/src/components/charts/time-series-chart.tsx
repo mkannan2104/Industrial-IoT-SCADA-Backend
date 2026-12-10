@@ -26,10 +26,11 @@ export const SERIES_COLORS = Array.from({ length: 8 }, (_, i) => `var(--ix-chart
  * Multi-series time chart. Every series carries its own timestamps, so tags with different sampling rates
  * are drawn faithfully. Aggregated series show their min–max envelope behind the average line.
  */
-export function TimeSeriesChart({ series, domain, height = 320, longRange = false }: {
+/** Fills its parent by default (e.g. a ChartContainer); pass a CSS length to size it explicitly. */
+export function TimeSeriesChart({ series, domain, height = '100%', longRange = false }: {
   series: ChartSeries[];
   domain: [number, number];
-  height?: number;
+  height?: string;
   longRange?: boolean;
 }) {
   const fmt = longRange ? formatShortDateTime : formatTime;

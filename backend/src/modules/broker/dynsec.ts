@@ -19,3 +19,23 @@ export const dynsecResponsesSchema = z.object({
 export type DynsecResponse = z.infer<typeof dynsecResponsesSchema>['responses'][number];
 
 export const gatewayRoleName = (gatewayCode: string) => `industrix-gateway-${gatewayCode}`;
+
+/** Role of the backend service account that allows it to send connection-test requests to gateways. */
+export const SERVICE_ROLE = 'industrix-service';
+
+export interface DynsecAcl {
+  acltype: 'publishClientSend' | 'publishClientReceive' | 'subscribePattern' | 'subscribeLiteral' | 'unsubscribePattern';
+  topic: string;
+  priority: number;
+  allow: boolean;
+}
+
+export const getRoleDataSchema = z.object({
+  role: z.object({
+    rolename: z.string(),
+    acls: z.array(z.object({ acltype: z.string(), topic: z.string(), priority: z.number().optional(), allow: z.boolean() })).default([]),
+  }),
+});
+export const getClientDataSchema = z.object({
+  client: z.object({ username: z.string(), roles: z.array(z.object({ rolename: z.string(), priority: z.number().optional() })).default([]) }),
+});

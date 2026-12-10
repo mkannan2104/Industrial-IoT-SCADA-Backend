@@ -2,13 +2,16 @@ import type { ReactNode } from 'react';
 import { cn } from '@/lib/cn';
 import { EmptyState } from './states';
 
-/** Fixed-height frame for charts with a consistent header and empty state. */
-export function ChartContainer({ title, meta, empty, emptyText = 'No readings in this range', height = 320, children, className }: {
+/**
+ * Fixed-height frame for charts with a consistent header and empty state. The height is a CSS length (rem by
+ * default, so it follows the type scale and the user's font-size setting); the chart fills the frame.
+ */
+export function ChartContainer({ title, meta, empty, emptyText = 'No readings in this range', height = '22rem', children, className }: {
   title?: ReactNode;
   meta?: ReactNode;
   empty?: boolean;
   emptyText?: string;
-  height?: number;
+  height?: string;
   children: ReactNode;
   className?: string;
 }) {

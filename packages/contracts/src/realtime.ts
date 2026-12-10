@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { ConnectivityStatus, DataQuality } from './enums.js';
+import type { ConnectionTestDto } from './diagnostics.js';
 
 /** Socket.IO namespace. Clients authenticate with `auth: { token: <access JWT> }` in the handshake. */
 export const REALTIME_NAMESPACE = '/realtime';
@@ -16,6 +17,8 @@ export const ServerEvents = {
   DeviceStatus: 'device:status',
   GatewayStatus: 'gateway:status',
   DashboardSummary: 'dashboard:summary',
+  /** Progress and result of a gateway-executed connection test (full run state). */
+  ConnectionTest: 'connection-test:update',
   /** Sent right before the server disconnects a socket whose access token expired. */
   AuthExpired: 'auth:expired',
 } as const;
@@ -84,6 +87,7 @@ export interface ServerToClientEvents {
   [ServerEvents.DeviceStatus]: (e: DeviceStatusEvent) => void;
   [ServerEvents.GatewayStatus]: (e: GatewayStatusEvent) => void;
   [ServerEvents.DashboardSummary]: (e: DashboardSummaryEvent) => void;
+  [ServerEvents.ConnectionTest]: (e: ConnectionTestDto) => void;
   [ServerEvents.AuthExpired]: (e: { reason: 'TOKEN_EXPIRED' }) => void;
 }
 

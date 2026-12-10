@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import type { ConnectivityStatus, DataQuality } from '@industrix/contracts';
+import type { ConnectionTestDto, ConnectivityStatus, DataQuality } from '@industrix/contracts';
 
 export interface PersistedReading {
   tagId: string;
@@ -33,6 +33,8 @@ export interface DomainEvents {
     plantId: string;
     gatewayId: string | null;
   };
+  /** A connection test changed state (already committed); carries the full run. */
+  'connection-test.updated': ConnectionTestDto;
 }
 
 export type DomainEventName = keyof DomainEvents;
@@ -45,6 +47,7 @@ export class DomainEventBus {
     'telemetry.persisted': new Set(),
     'connectivity.changed': new Set(),
     'config.changed': new Set(),
+    'connection-test.updated': new Set(),
   };
 
   on<K extends DomainEventName>(event: K, handler: Handler<K>): () => void {

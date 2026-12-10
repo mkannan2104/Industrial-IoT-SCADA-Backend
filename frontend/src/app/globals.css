@@ -112,8 +112,15 @@ body {
   background: var(--ix-bg);
   color: var(--ix-text);
   font-family: var(--font-sans);
-  font-size: 14px;
+  /* Keep the browser default (normally 16px) as 1rem so the rem-based scale and user zoom settings apply.
+     Body copy uses --text-base (0.875rem = 14px at default settings). */
+  font-size: 100%;
   -webkit-font-smoothing: antialiased;
+}
+
+body {
+  font-size: var(--text-base);
+  line-height: var(--text-base--line-height);
 }
 
 * {

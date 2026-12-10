@@ -1,5 +1,14 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { CreateDeviceInput, DeviceDto, ListDevicesQuery, Paginated, UpdateDeviceInput } from '@industrix/contracts';
+import {
+  parseProtocolConfig,
+  type CreateDeviceInput,
+  type DeviceDto,
+  type DeviceProtocol,
+  type ListDevicesQuery,
+  type Paginated,
+  type ProtocolConfig,
+  type UpdateDeviceInput,
+} from '@industrix/contracts';
 import { APP_CONFIG } from '../../config/config.module.js';
 import type { AppConfig } from '../../config/app-config.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
@@ -13,6 +22,18 @@ import { primitiveRecord } from '../../common/utils/json.js';
 import { AuditService, diffFields } from '../audit/audit.service.js';
 import { PlantAccessService } from '../access/plant-access.service.js';
 import type { AuthenticatedUser } from '../auth/authenticated-user.js';
+
+/** Validates settings for the protocol and applies defaults; 400 with `protocolConfig.<field>` paths otherwise. */
+export function normalizeProtocolConfig(protocol: DeviceProtocol, config: unknown): ProtocolConfig {
+  const parsed = parseProtocolConfig(protocol, config);
+  if (!parsed.success) {
+    throw Errors.validation(
+      `Invalid ${protocol} settings`,
+      parsed.issues.map((i) => ({ path: i.path ? `protocolConfig.${i.path}` : 'protocolConfig', message: i.message })),
+    );
+  }
+  return parsed.data;
+}
 
 const deviceInclude = {
   gateway: { select: { id: true, code: true, name: true } },
@@ -99,7 +120,7 @@ export class DevicesService {
             manufacturer: input.manufacturer,
             model: input.model,
             serialNumber: input.serialNumber,
-            protocolConfig: input.protocolConfig,
+            protocolConfig: normalizeProtocolConfig(input.protocol, input.protocolConfig),
             offlineTimeoutSeconds: input.offlineTimeoutSeconds,
           },
           include: deviceInclude,
@@ -129,8 +150,14 @@ export class DevicesService {
   async update(id: string, input: UpdateDeviceInput, actor: AuthenticatedUser, meta: RequestMeta): Promise<DeviceDto> {
     const before = await this.prisma.device.findUnique({ where: { id } });
     if (!before) throw Errors.notFound('Device');
+    const data = { ...input };
+    if (input.protocol !== undefined || input.protocolConfig !== undefined) {
+      // Settings are validated against the resulting protocol, so changing the protocol requires matching settings.
+      const protocol = input.protocol ?? before.protocol;
+      data.protocolConfig = normalizeProtocolConfig(protocol, input.protocolConfig ?? primitiveRecord(before.protocolConfig));
+    }
     await this.prisma.$transaction(async (tx) => {
-      await tx.device.update({ where: { id }, data: input });
+      await tx.device.update({ where: { id }, data });
       await this.audit.record(
         { action: 'DEVICE_UPDATED', entityType: 'DEVICE', entityId: id, plantId: before.plantId, actorId: actor.id, meta, details: diffFields(before, input) },
         tx,

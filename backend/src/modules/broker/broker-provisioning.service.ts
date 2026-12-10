@@ -6,7 +6,36 @@ import { APP_CONFIG } from '../../config/config.module.js';
 import type { AppConfig } from '../../config/app-config.js';
 import { Errors } from '../../common/http/app-exception.js';
 import { sleep } from '../../common/utils/backoff.js';
-import { DYNSEC_RESPONSE_TOPIC, DYNSEC_TOPIC, dynsecResponsesSchema, gatewayRoleName, type DynsecCommand, type DynsecResponse } from './dynsec.js';
+import {
+  DYNSEC_RESPONSE_TOPIC,
+  DYNSEC_TOPIC,
+  SERVICE_ROLE,
+  dynsecResponsesSchema,
+  gatewayRoleName,
+  getClientDataSchema,
+  getRoleDataSchema,
+  type DynsecAcl,
+  type DynsecCommand,
+  type DynsecResponse,
+} from './dynsec.js';
+
+/**
+ * Broker permissions of one gateway:
+ *  - publish anything below its own prefix (telemetry, heartbeat, status, diagnostics responses),
+ *  - EXCEPT its diagnostics request topic (higher-priority deny: a gateway cannot forge platform requests),
+ *  - subscribe only to its own diagnostics request topic (read-only connection tests; no other downlink).
+ */
+export function gatewayAcls(plantCode: string, gatewayCode: string): DynsecAcl[] {
+  const request = topics.diagnosticsRequest(plantCode, gatewayCode);
+  return [
+    { acltype: 'publishClientSend', topic: request, priority: 10, allow: false },
+    { acltype: 'publishClientSend', topic: `${topics.gatewayPrefix(plantCode, gatewayCode)}/#`, priority: 0, allow: true },
+    { acltype: 'subscribePattern', topic: request, priority: 0, allow: true },
+  ];
+}
+
+/** The backend may publish connection-test requests to any gateway, and nothing else outside $CONTROL. */
+export const SERVICE_ACLS: DynsecAcl[] = [{ acltype: 'publishClientSend', topic: topics.diagnosticsRequest('+', '+'), priority: 0, allow: true }];
 
 const COMMAND_TIMEOUT_MS = 5_000;
 const CONNECT_WAIT_MS = 3_000;
@@ -31,6 +60,9 @@ export class BrokerProvisioningService implements OnModuleInit, OnModuleDestroy 
   private readonly logger = new Logger(BrokerProvisioningService.name);
   private client: MqttClient | null = null;
   private readonly pending = new Map<string, { resolve: (r: DynsecResponse) => void; timer: NodeJS.Timeout }>();
+  /** Gateways whose role is known to carry the current ACL set (avoids repeated role reads). */
+  private readonly verifiedGatewayRoles = new Set<string>();
+  private serviceRoleReady: Promise<void> | null = null;
 
   constructor(@Inject(APP_CONFIG) private readonly config: AppConfig) {}
 
@@ -71,11 +103,8 @@ export class BrokerProvisioningService implements OnModuleInit, OnModuleDestroy 
   /** Creates (or repairs) the gateway's broker client and role. Idempotent. */
   async ensureGateway(plantCode: string, gatewayCode: string, password: string): Promise<void> {
     const rolename = gatewayRoleName(gatewayCode);
-    const topic = `${topics.gatewayPrefix(plantCode, gatewayCode)}/#`;
-    await this.run(
-      { command: 'createRole', rolename, textdescription: `INDUSTRIX gateway ${gatewayCode}`, acls: [{ acltype: 'publishClientSend', topic, priority: 0, allow: true }] },
-      ['Role already exists'],
-    );
+    await this.ensureRole(rolename, `INDUSTRIX gateway ${gatewayCode}`, gatewayAcls(plantCode, gatewayCode));
+    this.verifiedGatewayRoles.add(gatewayCode);
     const created = await this.run(
       { command: 'createClient', username: gatewayCode, password, textname: `INDUSTRIX gateway ${gatewayCode}`, roles: [{ rolename, priority: 0 }] },
       ['Client already exists'],
@@ -84,6 +113,58 @@ export class BrokerProvisioningService implements OnModuleInit, OnModuleDestroy 
       // Repair an existing client: reset password and role list in one command, then make sure it is enabled.
       await this.run({ command: 'modifyClient', username: gatewayCode, password, roles: [{ rolename, priority: 0 }] });
       await this.run({ command: 'enableClient', username: gatewayCode });
+    }
+  }
+
+  /**
+   * Makes sure a gateway provisioned before connection tests existed may receive test requests.
+   * Adds only missing ACLs (adding ACLs makes the broker reconnect clients of that role once).
+   */
+  async ensureDiagnosticsAccess(plantCode: string, gatewayCode: string): Promise<void> {
+    if (this.verifiedGatewayRoles.has(gatewayCode)) return;
+    await this.ensureRole(gatewayRoleName(gatewayCode), `INDUSTRIX gateway ${gatewayCode}`, gatewayAcls(plantCode, gatewayCode));
+    this.verifiedGatewayRoles.add(gatewayCode);
+  }
+
+  /** Publishes a platform → gateway message (QoS 1) with the service account. */
+  async publish(topic: string, payload: unknown): Promise<void> {
+    await this.waitForConnection(CONNECT_WAIT_MS);
+    const client = this.client;
+    if (!client?.connected) throw Errors.serviceUnavailable('BROKER_UNAVAILABLE', 'The MQTT broker is not reachable; try again shortly');
+    await (this.serviceRoleReady ??= this.ensureServiceRole().catch((err: unknown) => {
+      this.serviceRoleReady = null;
+      throw err;
+    }));
+    try {
+      await client.publishAsync(topic, JSON.stringify(payload), { qos: 1 });
+    } catch (err) {
+      this.logger.error({ err, topic }, 'Publishing to the broker failed');
+      throw Errors.serviceUnavailable('BROKER_UNAVAILABLE', 'Could not deliver the request to the broker');
+    }
+  }
+
+  /** Grants the backend service account the right to publish test requests (once per broker). */
+  private async ensureServiceRole(): Promise<void> {
+    await this.ensureRole(SERVICE_ROLE, 'INDUSTRIX backend: connection-test requests', SERVICE_ACLS);
+    const username = this.config.mqtt.username;
+    const res = await this.run({ command: 'getClient', username });
+    const client = getClientDataSchema.parse(res.data).client;
+    if (client.roles.some((r) => r.rolename === SERVICE_ROLE)) return;
+    // Changing the service account's roles makes the broker reconnect its sessions once; both connections recover.
+    const roles = [...client.roles.map((r) => ({ rolename: r.rolename, priority: r.priority ?? 0 })), { rolename: SERVICE_ROLE, priority: 0 }];
+    await this.run({ command: 'modifyClient', username, roles });
+    this.logger.log(`Granted role ${SERVICE_ROLE} to the service account`);
+    await this.waitForConnection(CONNECT_WAIT_MS);
+  }
+
+  /** Creates the role with the given ACLs, or adds whichever ACLs an existing role lacks. */
+  private async ensureRole(rolename: string, textdescription: string, acls: DynsecAcl[]): Promise<void> {
+    const created = await this.run({ command: 'createRole', rolename, textdescription, acls }, ['Role already exists']);
+    if (!created.error) return;
+    const existing = getRoleDataSchema.parse((await this.run({ command: 'getRole', rolename })).data).role.acls;
+    for (const acl of acls) {
+      const present = existing.some((e) => e.acltype === acl.acltype && e.topic === acl.topic && e.allow === acl.allow);
+      if (!present) await this.run({ command: 'addRoleACL', rolename, ...acl }, ['ACL with this topic already exists']);
     }
   }
 
