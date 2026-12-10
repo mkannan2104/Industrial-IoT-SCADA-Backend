@@ -20,6 +20,23 @@ export function RealtimeBridge() {
     return () => realtime.stop();
   }, []);
 
+  // Events emitted while the socket was down are not replayed: after a reconnect, reload the views that
+  // live events normally keep current, then continue applying events on top.
+  useEffect(() => {
+    let missedEvents = false;
+    return realtime.onStatus(() => {
+      const status = realtime.getStatus();
+      if (status === 'disconnected') {
+        missedEvents = true;
+      } else if (status === 'connected' && missedEvents) {
+        missedEvents = false;
+        for (const queryKey of [['telemetry', 'latest'], ['dashboard'], qk.devices.root, qk.gateways.root, ['connectivity']]) {
+          void qc.invalidateQueries({ queryKey });
+        }
+      }
+    });
+  }, [qc]);
+
   useRealtimeEvent('device:status', () => {
     void qc.invalidateQueries({ queryKey: qk.devices.root });
     void qc.invalidateQueries({ queryKey: ['telemetry', 'latest'] });

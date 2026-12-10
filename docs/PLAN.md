@@ -26,22 +26,27 @@ Toolchain verified locally: Node 26, npm 11, Docker 29 / Compose v5, Mosquitto 2
 | Tests | Jest + Supertest (backend, real Postgres + Mosquitto through Docker), Vitest + Testing Library (frontend) | |
 
 ## Task checklist
-- [ ] Workspace scaffolding, lint, TS config
-- [ ] Docker Compose: TimescaleDB, Mosquitto (dynsec), backend, frontend
-- [ ] Prisma schema, migrations (hypertable + fallback), seed
-- [ ] Common: config validation, error envelope, logging, pagination, domain events
-- [ ] Auth (login/refresh/logout/me/change password), throttling, audit of security events
-- [ ] Users (admin CRUD, role + plant assignments)
-- [ ] Plants
-- [ ] Gateways (credential provisioning + rotation, broker sync)
-- [ ] Devices
-- [ ] Tags
-- [ ] Telemetry ingestion (MQTT + protected HTTP), validation, dedupe, persistence, queries
-- [ ] Device health (heartbeats, offline sweep, connectivity events)
-- [ ] Dashboard summary
-- [ ] Audit log
-- [ ] Realtime gateway (Socket.IO)
-- [ ] Simulator + demo provisioning script
-- [ ] Frontend design system + all screens
-- [ ] Tests: unit, integration, e2e, frontend
-- [ ] Docs: README, architecture, ER, MQTT spec, socket spec, API, security, limitations
+- [x] Workspace scaffolding, lint, TS config
+- [x] Docker Compose: TimescaleDB, Mosquitto (dynsec), backend, frontend
+- [x] Prisma schema, migrations (hypertable + fallback), seed
+- [x] Common: config validation, error envelope, logging, pagination, domain events
+- [x] Auth (login/refresh/logout/me/change password), throttling, audit of security events
+- [x] Users (admin CRUD, role + plant assignments)
+- [x] Plants
+- [x] Gateways (credential provisioning + rotation, broker sync)
+- [x] Devices
+- [x] Tags
+- [x] Telemetry ingestion (MQTT + protected HTTP), validation, dedupe, persistence, queries
+- [x] Device health (heartbeats, offline sweep, connectivity events)
+- [x] Dashboard summary
+- [x] Audit log
+- [x] Realtime gateway (Socket.IO)
+- [x] Simulator + demo provisioning script
+- [x] Frontend design system + all screens
+- [x] Tests: unit, integration, e2e, frontend
+- [x] Docs: README, architecture, ER, MQTT spec, socket spec, API, security, limitations
+
+## Status (2026-12-10)
+All items are implemented and verified. Test counts and commands are in the [README](../README.md#test-and-build-status).
+Deviations from the brief (Vitest instead of Jest, no Redis, native selects) and remaining risks are listed in
+[LIMITATIONS.md](LIMITATIONS.md).

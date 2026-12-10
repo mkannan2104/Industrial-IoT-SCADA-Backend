@@ -39,6 +39,8 @@ COPY --from=build --chown=node:node /app/packages/contracts/dist ./packages/cont
 COPY --from=build --chown=node:node /app/backend/dist ./backend/dist
 COPY --chown=node:node backend/prisma ./backend/prisma
 COPY --chown=node:node backend/prisma.config.ts backend/docker-entrypoint.sh ./backend/
+# Operational commands run from here, e.g.  docker compose exec backend node dist/cli/seed.js
+WORKDIR /app/backend
 USER node
 EXPOSE 4000
 ENTRYPOINT ["/app/backend/docker-entrypoint.sh"]

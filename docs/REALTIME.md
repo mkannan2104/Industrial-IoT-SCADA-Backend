@@ -105,7 +105,9 @@ Sent on subscribe and, debounced (500 ms), after connectivity or configuration c
 
 ## Consistency notes
 
-* Realtime is a **view**, not the record: after a reconnect, clients re-fetch `GET /api/v1/telemetry/latest` and
-  `GET /api/v1/dashboard/summary` and then apply live events on top (the console does this).
+* Realtime is a **view**, not the record, and missed events are not replayed. After a reconnect the console
+  re-joins its rooms (receiving a fresh `dashboard:summary`), reloads latest values, device/gateway status, connectivity
+  history and the dashboard from the REST API, and then applies live events on top. The live chart on the Monitoring
+  page keeps a gap for the disconnected period until the page is reloaded; the History page always shows stored data.
 * Events are produced in-process by the instance that ingested the data (see
   [LIMITATIONS.md](LIMITATIONS.md) on horizontal scaling).

@@ -114,4 +114,16 @@ describe('MQTT ingestion through Mosquitto', () => {
     const again = await connectGateway(topo.gateway.credentials.username, topo.gateway.credentials.password);
     clients.push(again);
   });
+
+  it('disconnects the live session and refuses the old secret after credential rotation', async () => {
+    const live = await connectGateway(topo.gateway.credentials.username, topo.gateway.credentials.password);
+    clients.push(live);
+    const closed = new Promise<void>((resolve) => live.once('close', () => resolve()));
+    const res = await t.http().post(`/api/v1/gateways/${topo.gateway.gateway.id}/rotate-credentials`).set('Authorization', `Bearer ${token}`).expect(200);
+    await closed;
+    await expect(connectGateway(topo.gateway.credentials.username, topo.gateway.credentials.password)).rejects.toThrow(/Connection refused/);
+    const rotated = await connectGateway(res.body.data.credentials.username, res.body.data.credentials.password);
+    clients.push(rotated);
+    expect(rotated.connected).toBe(true);
+  });
 });

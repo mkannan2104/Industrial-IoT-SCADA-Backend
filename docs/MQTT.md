@@ -14,7 +14,7 @@ never sends commands to gateways or field devices (monitoring only, see [SECURIT
 | Password | issued once when the gateway is registered or its credentials are rotated (`POST /api/v1/gateways`, `POST /api/v1/gateways/:id/rotate-credentials`). Only a SHA-256 hash is stored by the platform; Mosquitto keeps its own PBKDF2 hash. |
 | Client ID | free, but must be unique per connection (`{gatewayCode}-…` recommended) |
 | ACL | role `industrix-gateway-{code}`: **publish only** to `industrix/v1/{plantCode}/{gatewayCode}/#`. Subscribing and publishing anywhere else is denied by the broker. |
-| Deactivation / rotation | Deactivating a gateway disables its broker client, which also disconnects an open session. Rotating credentials replaces the password; the old one is refused from the next connection attempt. |
+| Deactivation / rotation | Deactivating a gateway disables its broker client; rotating its credentials replaces the password. Both disconnect an open session immediately, and the old password is refused from then on. |
 | Limits | max packet 128 KiB (broker), max payload 64 KiB (platform), max 500 readings per message |
 
 ## Topics
