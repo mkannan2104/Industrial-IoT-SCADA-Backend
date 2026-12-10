@@ -18,7 +18,8 @@
     "prisma:generate": "prisma generate",
     "db:migrate": "prisma migrate deploy",
     "db:migrate:dev": "prisma migrate dev",
-    "db:seed": "node --import tsx prisma/seed.ts"
+    "db:seed": "node --import tsx src/cli/seed.ts",
+    "db:seed:prod": "node dist/cli/seed.js"
   },
   "dependencies": {
     "@industrix/contracts": "0.1.0",
