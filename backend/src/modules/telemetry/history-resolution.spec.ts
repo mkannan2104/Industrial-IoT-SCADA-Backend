@@ -14,5 +14,8 @@ describe('history resolution', () => {
     expect(chooseMode('auto', 15 * 60_000, 1000)).toEqual({ mode: 'raw', bucketSeconds: null });
     expect(chooseMode('auto', 24 * HOUR, 1000)).toEqual({ mode: 'aggregate', bucketSeconds: 300 });
     expect(chooseMode('raw', 24 * HOUR, 1000)).toEqual({ mode: 'raw', bucketSeconds: null });
+    // A slow tag (1 min polling) over a day has only 1440 samples: still aggregated (> 1200).
+    expect(chooseMode('auto', 24 * HOUR, 60_000).mode).toBe('aggregate');
+    expect(chooseMode('auto', 12 * HOUR, 60_000).mode).toBe('raw');
   });
 });

@@ -9,8 +9,8 @@ export function chooseBucketSeconds(rangeMs: number, targetPoints = HISTORY_TARG
 }
 
 /**
- * Raw samples are returned when bucketing would not reduce the data (bucket not larger than the
- * fastest polling interval) or when explicitly requested.
+ * Raw samples are returned when explicitly requested or when the range holds few enough samples at the
+ * fastest polling interval (at most twice the target point count); otherwise min/avg/max buckets.
  */
 export function chooseMode(
   resolution: 'auto' | 'raw',
@@ -18,7 +18,7 @@ export function chooseMode(
   fastestPollingMs: number,
 ): { mode: 'raw' | 'aggregate'; bucketSeconds: number | null } {
   if (resolution === 'raw') return { mode: 'raw', bucketSeconds: null };
-  const bucketSeconds = chooseBucketSeconds(rangeMs);
-  if (bucketSeconds * 1000 <= fastestPollingMs) return { mode: 'raw', bucketSeconds: null };
-  return { mode: 'aggregate', bucketSeconds };
+  const expectedSamples = rangeMs / Math.max(1, fastestPollingMs);
+  if (expectedSamples <= HISTORY_TARGET_POINTS * 2) return { mode: 'raw', bucketSeconds: null };
+  return { mode: 'aggregate', bucketSeconds: chooseBucketSeconds(rangeMs) };
 }
