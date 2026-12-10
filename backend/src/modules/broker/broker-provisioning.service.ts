@@ -1,0 +1,145 @@
+import { randomUUID } from 'node:crypto';
+import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
+import mqtt, { type MqttClient } from 'mqtt';
+import { topics } from '@industrix/contracts';
+import { APP_CONFIG } from '../../config/config.module.js';
+import type { AppConfig } from '../../config/app-config.js';
+import { Errors } from '../../common/http/app-exception.js';
+import { DYNSEC_RESPONSE_TOPIC, DYNSEC_TOPIC, gatewayRoleName, type DynsecCommand, type DynsecResponse } from './dynsec.js';
+
+const COMMAND_TIMEOUT_MS = 5_000;
+const MAX_PENDING = 256;
+
+export class BrokerCommandError extends Error {
+  constructor(
+    readonly command: string,
+    readonly brokerError: string,
+  ) {
+    super(`Broker rejected ${command}: ${brokerError}`);
+  }
+}
+
+/**
+ * Provisions gateway identities on the broker. Each gateway gets an MQTT client (username = gateway code)
+ * bound to its own role, which may only publish below `industrix/v1/{plantCode}/{gatewayCode}/`.
+ * The broker therefore authenticates every gateway and enforces its topic namespace.
+ */
+@Injectable()
+export class BrokerProvisioningService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(BrokerProvisioningService.name);
+  private client: MqttClient | null = null;
+  private readonly pending = new Map<string, { resolve: (r: DynsecResponse) => void; timer: NodeJS.Timeout }>();
+
+  constructor(@Inject(APP_CONFIG) private readonly config: AppConfig) {}
+
+  onModuleInit(): void {
+    const client = mqtt.connect(this.config.mqtt.url, {
+      clientId: `${this.config.mqtt.clientId}-admin`,
+      username: this.config.mqtt.username,
+      password: this.config.mqtt.password,
+      clean: true,
+      reconnectPeriod: 2_000,
+      connectTimeout: 5_000,
+      protocolVersion: 5,
+    });
+    client.on('connect', () => {
+      this.logger.log('Provisioning connection to broker established');
+      client.subscribe(DYNSEC_RESPONSE_TOPIC, { qos: 1 }, (err) => {
+        if (err) this.logger.error({ err }, 'Failed to subscribe to dynamic-security responses');
+      });
+    });
+    client.on('error', (err) => this.logger.warn({ err: err.message }, 'Provisioning connection error'));
+    client.on('offline', () => this.logger.warn('Provisioning connection offline'));
+    client.on('message', (topic, payload) => {
+      if (topic === DYNSEC_RESPONSE_TOPIC) this.handleResponses(payload);
+    });
+    this.client = client;
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    for (const [, p] of this.pending) clearTimeout(p.timer);
+    this.pending.clear();
+    await this.client?.endAsync(true);
+  }
+
+  get connected(): boolean {
+    return this.client?.connected ?? false;
+  }
+
+  /** Creates (or repairs) the gateway's broker client and role. Idempotent. */
+  async ensureGateway(plantCode: string, gatewayCode: string, password: string): Promise<void> {
+    const rolename = gatewayRoleName(gatewayCode);
+    const topic = `${topics.gatewayPrefix(plantCode, gatewayCode)}/#`;
+    await this.run(
+      { command: 'createRole', rolename, textdescription: `INDUSTRIX gateway ${gatewayCode}`, acls: [{ acltype: 'publishClientSend', topic, priority: 0, allow: true }] },
+      ['Role already exists'],
+    );
+    const created = await this.run(
+      { command: 'createClient', username: gatewayCode, password, textname: `INDUSTRIX gateway ${gatewayCode}`, roles: [{ rolename, priority: 0 }] },
+      ['Client already exists'],
+    );
+    if (created.error) {
+      await this.run({ command: 'setClientPassword', username: gatewayCode, password });
+      await this.run({ command: 'addClientRole', username: gatewayCode, rolename, priority: 0 }, ['Client is already in this role']);
+      await this.run({ command: 'enableClient', username: gatewayCode });
+    }
+  }
+
+  async setPassword(gatewayCode: string, password: string): Promise<void> {
+    await this.run({ command: 'setClientPassword', username: gatewayCode, password });
+  }
+
+  /** Disabling also disconnects the gateway if it is connected. */
+  async setEnabled(gatewayCode: string, enabled: boolean): Promise<void> {
+    await this.run({ command: enabled ? 'enableClient' : 'disableClient', username: gatewayCode });
+  }
+
+  private async run(cmd: DynsecCommand, tolerated: string[] = []): Promise<DynsecResponse> {
+    const res = await this.send(cmd);
+    if (res.error && !tolerated.some((t) => res.error?.includes(t))) {
+      throw new BrokerCommandError(cmd.command, res.error);
+    }
+    return res;
+  }
+
+  private send(cmd: DynsecCommand): Promise<DynsecResponse> {
+    const client = this.client;
+    if (!client?.connected) {
+      return Promise.reject(Errors.serviceUnavailable('BROKER_UNAVAILABLE', 'The MQTT broker is not reachable; try again shortly'));
+    }
+    if (this.pending.size >= MAX_PENDING) {
+      return Promise.reject(Errors.serviceUnavailable('BROKER_BUSY', 'Too many pending broker operations'));
+    }
+    const correlationData = randomUUID();
+    return new Promise<DynsecResponse>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(correlationData);
+        reject(Errors.serviceUnavailable('BROKER_TIMEOUT', `Broker did not answer ${cmd.command} in time`));
+      }, COMMAND_TIMEOUT_MS);
+      this.pending.set(correlationData, { resolve, timer });
+      client.publish(DYNSEC_TOPIC, JSON.stringify({ commands: [{ ...cmd, correlationData }] }), { qos: 1 }, (err) => {
+        if (!err) return;
+        clearTimeout(timer);
+        this.pending.delete(correlationData);
+        reject(Errors.serviceUnavailable('BROKER_UNAVAILABLE', `Failed to send ${cmd.command} to the broker`));
+      });
+    });
+  }
+
+  private handleResponses(payload: Buffer): void {
+    let parsed: { responses?: DynsecResponse[] };
+    try {
+      parsed = JSON.parse(payload.toString('utf8')) as { responses?: DynsecResponse[] };
+    } catch (err) {
+      this.logger.error({ err }, 'Unparseable dynamic-security response');
+      return;
+    }
+    for (const r of parsed.responses ?? []) {
+      const p = r.correlationData ? this.pending.get(r.correlationData) : undefined;
+      if (!p) continue;
+      clearTimeout(p.timer);
+      this.pending.delete(r.correlationData!);
+      p.resolve(r);
+    }
+  }
+}
