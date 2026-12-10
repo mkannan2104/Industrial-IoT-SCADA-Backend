@@ -115,15 +115,17 @@ export class DeviceHealthService {
              CASE WHEN prev.is_active THEN 'TIMEOUT' ELSE 'DEACTIVATED' END AS reason`;
     const devices = await this.prisma.$queryRaw<Transition[]>`
       UPDATE devices d SET status = 'OFFLINE', status_changed_at = ${now}::timestamptz
-        FROM (SELECT d2.id, d2.status, d2.is_active, gw.status AS gateway_status FROM devices d2
+        FROM (SELECT d2.id, d2.status, d2.is_active, gw.status AS gateway_status,
+                     (d2.last_seen_at IS NULL
+                      OR d2.last_seen_at < ${now}::timestamptz - make_interval(secs => COALESCE(d2.offline_timeout_seconds, ${defaultTimeout}::int))) AS timed_out
+                FROM devices d2
                 JOIN gateways gw ON gw.id = d2.gateway_id
                WHERE d2.status = 'ONLINE'
-                 AND (NOT d2.is_active OR gw.status = 'OFFLINE' OR d2.last_seen_at IS NULL
-                      OR d2.last_seen_at < ${now}::timestamptz - make_interval(secs => COALESCE(d2.offline_timeout_seconds, ${defaultTimeout}::int)))
                FOR UPDATE OF d2 SKIP LOCKED) prev
        WHERE d.id = prev.id
+         AND (NOT prev.is_active OR prev.timed_out OR prev.gateway_status = 'OFFLINE')
    RETURNING d.id, d.plant_id, d.gateway_id, prev.status AS previous_status, d.status, d.last_seen_at,
-             CASE WHEN NOT prev.is_active THEN 'DEACTIVATED' WHEN prev.gateway_status = 'OFFLINE' THEN 'GATEWAY_OFFLINE' ELSE 'TIMEOUT' END AS reason`;
+             CASE WHEN NOT prev.is_active THEN 'DEACTIVATED' WHEN prev.timed_out THEN 'TIMEOUT' ELSE 'GATEWAY_OFFLINE' END AS reason`;
     await this.publish('GATEWAY', gateways, now);
     await this.publish('DEVICE', devices, now);
     return gateways.length + devices.length;

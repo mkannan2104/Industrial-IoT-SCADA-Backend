@@ -43,7 +43,8 @@ describe('JwtAuthGuard', () => {
 
   it('rejects missing, invalid and inactive principals with 401', async () => {
     const principals = { load: vi.fn().mockResolvedValue(null) } as unknown as PrincipalService;
-    for (const headers of [{}, { authorization: 'Bearer bad' }, { authorization: 'Bearer good' }]) {
+    const cases: Record<string, string>[] = [{}, { authorization: 'Bearer bad' }, { authorization: 'Bearer good' }];
+    for (const headers of cases) {
       const { reflector, context } = ctx(headers);
       expect(await status(() => new JwtAuthGuard(reflector, tokens, principals).canActivate(context))).toBe(401);
     }

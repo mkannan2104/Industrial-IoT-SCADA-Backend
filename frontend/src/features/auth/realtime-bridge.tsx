@@ -24,11 +24,12 @@ export function RealtimeBridge() {
     void qc.invalidateQueries({ queryKey: qk.devices.root });
     void qc.invalidateQueries({ queryKey: ['telemetry', 'latest'] });
     void qc.invalidateQueries({ queryKey: ['connectivity'] });
+    void qc.invalidateQueries({ queryKey: ['dashboard'] });
   });
   useRealtimeEvent('gateway:status', () => {
     void qc.invalidateQueries({ queryKey: qk.gateways.root });
     void qc.invalidateQueries({ queryKey: ['connectivity'] });
-    void qc.invalidateQueries({ queryKey: ['dashboard'], refetchType: 'none' });
+    void qc.invalidateQueries({ queryKey: ['dashboard'] });
   });
   useRealtimeEvent('dashboard:summary', (summary) => {
     qc.setQueriesData<DashboardSummaryDto>({ queryKey: ['dashboard'] }, (old) => (old ? mergePlantSummary(old, summary) : old));
