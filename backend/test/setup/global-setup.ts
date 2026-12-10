@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
-import pg from 'pg';
+import { Client } from 'pg';
 import { TEST_DATABASE_URL, TEST_DB_ADMIN_URL, TEST_DB_NAME } from '../support/test-env.js';
 
 /**
@@ -8,13 +8,11 @@ import { TEST_DATABASE_URL, TEST_DB_ADMIN_URL, TEST_DB_NAME } from '../support/t
  * so each run also verifies that migrations work on a clean database.
  */
 export default async function globalSetup(): Promise<void> {
-  const admin = new pg.Client({ connectionString: TEST_DB_ADMIN_URL });
+  const admin = new Client({ connectionString: TEST_DB_ADMIN_URL });
   try {
     await admin.connect();
   } catch (err) {
-    throw new Error(
-      `Test database is not reachable (${(err as Error).message}). Start it with: npm run infra:test:up (repository root)`,
-    );
+    throw new Error('Test database is not reachable. Start it with: npm run infra:test:up (repository root)', { cause: err });
   }
   try {
     await admin.query(`DROP DATABASE IF EXISTS ${TEST_DB_NAME} WITH (FORCE)`);

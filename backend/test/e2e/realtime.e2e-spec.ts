@@ -7,6 +7,7 @@ import { createTopology, type Topology } from '../support/fixtures.js';
 import { connectSocket, nextEvent, type ClientSocket } from '../support/socket.js';
 
 const OPERATOR = { email: 'operator@test.local', password: 'Operator-Password-2026' };
+const subscribe = (s: ClientSocket, request: { plantId: string }): Promise<RoomAck> => s.timeout(5_000).emitWithAck(ClientEvents.PlantSubscribe, request);
 
 describe('realtime socket authorization (e2e)', () => {
   let t: TestApp;
@@ -21,8 +22,6 @@ describe('realtime socket authorization (e2e)', () => {
     sockets.push(s);
     return s;
   };
-  const subscribe = (s: ClientSocket, plantId: unknown) =>
-    s.timeout(5_000).emitWithAck(ClientEvents.PlantSubscribe, plantId as { plantId: string }) as Promise<RoomAck>;
 
   beforeAll(async () => {
     t = await startApp();
@@ -51,7 +50,7 @@ describe('realtime socket authorization (e2e)', () => {
   it('validates subscribe payloads', async () => {
     const s = await open(operator);
     expect(await subscribe(s, { plantId: 'nope' })).toEqual({ ok: false, error: 'INVALID_PAYLOAD' });
-    expect(await subscribe(s, 'garbage')).toEqual({ ok: false, error: 'INVALID_PAYLOAD' });
+    expect(await subscribe(s, { plantId: '' })).toEqual({ ok: false, error: 'INVALID_PAYLOAD' });
   });
 
   it('lets an operator join only assigned plants and sends the plant summary on join', async () => {

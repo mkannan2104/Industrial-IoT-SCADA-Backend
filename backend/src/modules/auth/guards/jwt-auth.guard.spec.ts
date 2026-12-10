@@ -9,10 +9,9 @@ import { TokenService, type AccessClaims } from '../token.service.js';
 import { JwtAuthGuard } from './jwt-auth.guard.js';
 import { RolesGuard } from './roles.guard.js';
 
+const handle = (): string => 'ok';
 class TestController {
-  handle(): string {
-    return 'ok';
-  }
+  readonly handle = handle;
 }
 
 function ctx(headers: Record<string, string>, opts: { isPublic?: boolean; roles?: string[]; user?: unknown } = {}) {
@@ -21,7 +20,7 @@ function ctx(headers: Record<string, string>, opts: { isPublic?: boolean; roles?
   vi.spyOn(reflector, 'getAllAndOverride').mockImplementation((key: unknown) =>
     key === 'industrix:isPublic' ? opts.isPublic : key === 'industrix:roles' ? opts.roles : undefined,
   );
-  const context = new ExecutionContextHost([req], TestController, TestController.prototype.handle);
+  const context = new ExecutionContextHost([req], TestController, handle);
   return { req, reflector, context };
 }
 

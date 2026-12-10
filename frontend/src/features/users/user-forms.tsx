@@ -112,16 +112,17 @@ export function CreateUserModal({ open, onOpenChange }: { open: boolean; onOpenC
   );
 }
 
-type EditValues = { fullName: string; role: 'ADMIN' | 'OPERATOR' };
+type EditValues = z.input<typeof updateUserSchema>;
+type EditOutput = z.output<typeof updateUserSchema>;
 
 export function EditUserModal({ user, onClose, isSelf }: { user: UserDto | null; onClose: () => void; isSelf: boolean }) {
   const [alert, setAlert] = useFormAlert();
-  const form = useForm<EditValues>({
-    resolver: zodResolver(updateUserSchema) as never,
+  const form = useForm<EditValues, unknown, EditOutput>({
+    resolver: zodResolver(updateUserSchema),
     values: { fullName: user?.fullName ?? '', role: user?.role ?? 'OPERATOR' },
   });
   const m = useMutationToast({
-    mutationFn: (v: EditValues) => api.patch<UserDto>(`/users/${user!.id}`, isSelf ? { fullName: v.fullName } : v),
+    mutationFn: (v: EditOutput) => api.patch<UserDto>(`/users/${user!.id}`, isSelf ? { fullName: v.fullName } : v),
     invalidate: [qk.users.root, qk.plants.root],
     success: 'User updated',
     toastErrors: false,

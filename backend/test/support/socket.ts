@@ -29,15 +29,16 @@ export function nextEvent<E extends keyof ServerToClientEvents>(
 ): Promise<Parameters<ServerToClientEvents[E]>[0]> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
-      socket.off(name, handler as never);
-      reject(new Error(`No ${String(name)} event within ${timeoutMs} ms`));
+      socket.offAny(listener);
+      reject(new Error(`No ${name} event within ${timeoutMs} ms`));
     }, timeoutMs);
-    const handler = (payload: Parameters<ServerToClientEvents[E]>[0]) => {
-      if (!predicate(payload)) return;
+    // onAny: Socket.IO's typed on() cannot take a listener for a generic event name.
+    const listener = (event: string, payload: Parameters<ServerToClientEvents[E]>[0]) => {
+      if (event !== name || !predicate(payload)) return;
       clearTimeout(timer);
-      socket.off(name, handler as never);
+      socket.offAny(listener);
       resolve(payload);
     };
-    socket.on(name, handler as never);
+    socket.onAny(listener);
   });
 }

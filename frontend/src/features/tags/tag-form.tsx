@@ -44,7 +44,7 @@ export function TagFormModal({ open, onOpenChange, tag, defaultDeviceId }: {
 }) {
   const editing = !!tag;
   const [plantId, setPlantId] = useState('');
-  const plants = usePlantOptions(true);
+  const plants = usePlantOptions(true, open && !editing);
   const devices = useDeviceOptions({ plantId: plantId || undefined }, open && !editing);
   const [alert, setAlert] = useFormAlert();
   const form = useForm<Values, unknown, Output>({

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { AddressInfo } from 'node:net';
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { buildConfig, type AppConfig } from '../../src/config/app-config.js';
@@ -43,7 +44,8 @@ export async function startApp(overrides: Record<string, string> = {}): Promise<
   const config = testConfig(overrides);
   const app = await createApp(config, { bufferLogs: false });
   await app.listen(0, '127.0.0.1');
-  const address = app.getHttpServer().address() as { port: number };
+  const address: AddressInfo | string | null = app.getHttpServer().address();
+  if (!address || typeof address === 'string') throw new Error('Test server is not listening on a TCP port');
   const baseUrl = `http://127.0.0.1:${address.port}`;
   return {
     app,
@@ -78,8 +80,12 @@ export async function createUser(
 
 export async function login(t: TestApp, email: string, password: string): Promise<{ token: string; cookie: string }> {
   const res = await t.http().post('/api/v1/auth/login').send({ email, password }).expect(200);
-  const setCookie = res.headers['set-cookie'] as unknown as string[];
-  return { token: res.body.data.accessToken as string, cookie: setCookie.find((c) => c.startsWith('ix_refresh='))!.split(';')[0]! };
+  const rawCookies: unknown = res.headers['set-cookie'];
+  const setCookie = Array.isArray(rawCookies) ? rawCookies.filter((c): c is string => typeof c === 'string') : [];
+  const token: unknown = res.body.data.accessToken;
+  const cookie = setCookie.find((c) => c.startsWith('ix_refresh='))?.split(';')[0];
+  if (typeof token !== 'string' || !cookie) throw new Error('Login response lacks an access token or refresh cookie');
+  return { token, cookie };
 }
 
 /** Polls until `fn` returns a truthy value or the timeout elapses. */
@@ -95,5 +101,5 @@ export async function waitFor<T>(fn: () => Promise<T | null | undefined | false>
     }
     await new Promise((r) => setTimeout(r, intervalMs));
   }
-  throw new Error(`Condition not met within ${timeoutMs} ms${last ? `: ${String(last)}` : ''}`);
+  throw new Error(`Condition not met within ${timeoutMs} ms${last instanceof Error ? `: ${last.message}` : ''}`);
 }

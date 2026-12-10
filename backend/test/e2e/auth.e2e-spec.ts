@@ -3,8 +3,7 @@ import { ADMIN, createUser, login, resetData, startApp, type TestApp } from '../
 import { TEST_ORIGIN } from '../support/test-env.js';
 
 const OPERATOR = { email: 'operator@test.local', password: 'Operator-Password-2026' };
-const cookieOf = (res: { headers: Record<string, unknown> }) =>
-  ((res.headers['set-cookie'] as string[] | undefined) ?? []).find((c) => c.startsWith('ix_refresh='));
+const cookieOf = (res: { headers: { 'set-cookie'?: string[] } }) => (res.headers['set-cookie'] ?? []).find((c) => c.startsWith('ix_refresh='));
 
 describe('auth (e2e)', () => {
   let t: TestApp;

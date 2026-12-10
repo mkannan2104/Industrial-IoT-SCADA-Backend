@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parseEnv } from 'node:util';
-import { defineConfig, env } from 'prisma/config';
+import { defineConfig } from 'prisma/config';
 
 // Prisma 7 does not load .env files. Load backend/.env then the repository .env,
 // never overriding variables that are already set in the environment.
@@ -17,7 +17,7 @@ export default defineConfig({
   migrations: {
     path: 'prisma/migrations',
   },
-  datasource: {
-    url: env('DATABASE_URL'),
-  },
+  // Optional so that `prisma generate` (a pure code generation step, e.g. in image builds) works without a
+  // database. Commands that need a connection (migrate, db) fail with a clear error when it is missing.
+  ...(process.env.DATABASE_URL ? { datasource: { url: process.env.DATABASE_URL } } : {}),
 });

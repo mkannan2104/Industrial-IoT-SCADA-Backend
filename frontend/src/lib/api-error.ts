@@ -38,8 +38,24 @@ export class ApiError extends Error {
   }
 }
 
+/** Codes whose backend message is replaced with wording meant for operators. */
+const FRIENDLY: Record<string, string> = {
+  INVALID_CREDENTIALS: 'Email or password is incorrect.',
+  RATE_LIMITED: 'Too many attempts. Wait a minute and try again.',
+  SESSION_INVALID: 'Your session has ended. Sign in again.',
+  TOKEN_INVALID: 'Your session has ended. Sign in again.',
+  FORBIDDEN: 'You do not have permission to do this.',
+  BROKER_UNAVAILABLE: 'The MQTT broker is unavailable, so gateway credentials could not be changed. Try again shortly.',
+};
+
 export function errorMessage(err: unknown): string {
-  if (err instanceof ApiError) return err.message;
+  if (err instanceof ApiError) {
+    if (FRIENDLY[err.code]) return FRIENDLY[err.code]!;
+    if (err.status >= 500) return `The server could not complete the request${err.requestId ? ` (request ${err.requestId})` : ''}.`;
+    return err.message;
+  }
+  // fetch() rejects with a TypeError when the network or proxy is unreachable.
+  if (err instanceof TypeError) return 'Cannot reach the server. Check your connection and try again.';
   if (err instanceof Error) return err.message;
   return 'Something went wrong';
 }

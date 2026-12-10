@@ -1,0 +1,14 @@
+# Keep secrets, local state and host build output out of every image build context.
+.git
+.env
+.env.*
+!.env.example
+**/node_modules
+**/dist
+**/.next
+**/coverage
+**/*.tsbuildinfo
+backend/src/generated
+simulator/.demo
+.claude
+.vscode

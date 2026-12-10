@@ -33,9 +33,9 @@ describe('TelemetryBroadcasterService', () => {
     expect(sink).toHaveBeenCalledTimes(2);
     const p1 = sink.mock.calls.find((c) => c[0] === 'p1')![1];
     expect(p1.readings).toHaveLength(2);
-    expect(p1.readings.find((r: { tagId: string }) => r.tagId === 't1').value).toBe(3);
-    const seqs = sink.mock.calls.map((c) => c[1].seq);
-    expect(seqs[1]).toBeGreaterThan(seqs[0]);
+    expect(p1.readings.find((r) => r.tagId === 't1')?.value).toBe(3);
+    const [first, second] = sink.mock.calls.map((c) => c[1].seq);
+    expect(second).toBeGreaterThan(first ?? Infinity);
 
     sink.mockClear();
     svc.flush();

@@ -8,7 +8,12 @@ import { controlClasses } from './field-styles';
 /** Debounced search box: calls onChange 300 ms after the user stops typing. */
 export function SearchInput({ value, onChange, placeholder = 'Search', className }: { value: string; onChange: (v: string) => void; placeholder?: string; className?: string }) {
   const [draft, setDraft] = useState(value);
-  useEffect(() => setDraft(value), [value]);
+  const [synced, setSynced] = useState(value);
+  // Adopt external resets (e.g. filters cleared) during render instead of in an effect.
+  if (value !== synced) {
+    setSynced(value);
+    setDraft(value);
+  }
   useEffect(() => {
     if (draft === value) return;
     const t = setTimeout(() => onChange(draft), 300);

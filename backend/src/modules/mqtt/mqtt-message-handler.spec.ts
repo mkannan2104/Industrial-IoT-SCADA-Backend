@@ -19,7 +19,7 @@ function setup() {
     ingestStatus: vi.fn<TelemetryIngestionService['ingestStatus']>().mockResolvedValue(undefined),
   };
   const handler = new MqttMessageHandler(stub(TelemetryIngestionService, ingestion));
-  return { ingestion, handler, msg };
+  return { ingestion, handler };
 }
 
 const rejectionCode = async (p: Promise<unknown>) => {
@@ -33,7 +33,7 @@ const rejectionCode = async (p: Promise<unknown>) => {
 
 describe('MqttMessageHandler', () => {
   it('routes telemetry with the device from the topic', async () => {
-    const { ingestion, handler, msg } = setup();
+    const { ingestion, handler } = setup();
     await handler.handle(msg('industrix/v1/PA/GW-1/EM-1/telemetry', { ts: '2026-12-10T10:00:00Z', readings: [{ tag: 'voltage', value: 1 }] }));
     expect(ingestion.ingestTelemetry).toHaveBeenCalledWith(
       { plantCode: 'PA', gatewayCode: 'GW-1', deviceCode: 'EM-1' },
@@ -44,13 +44,13 @@ describe('MqttMessageHandler', () => {
   });
 
   it('passes the retain flag of status messages', async () => {
-    const { ingestion, handler, msg } = setup();
+    const { ingestion, handler } = setup();
     await handler.handle(msg('industrix/v1/PA/GW-1/status', { state: 'online' }, true));
     expect(ingestion.ingestStatus).toHaveBeenCalledWith({ plantCode: 'PA', gatewayCode: 'GW-1' }, { state: 'online' }, true, expect.any(Date));
   });
 
   it('rejects malformed messages permanently', async () => {
-    const { ingestion, handler, msg } = setup();
+    const { ingestion, handler } = setup();
     expect(await rejectionCode(handler.handle(msg('foo/bar', {})))).toBe('INVALID_TOPIC');
     expect(await rejectionCode(handler.handle(msg('industrix/v1/PA/GW-1/heartbeat', '{not json')))).toBe('INVALID_JSON');
     expect(await rejectionCode(handler.handle(msg('industrix/v1/PA/GW-1/heartbeat', { ts: 'yesterday' })))).toBe('SCHEMA_VIOLATION');

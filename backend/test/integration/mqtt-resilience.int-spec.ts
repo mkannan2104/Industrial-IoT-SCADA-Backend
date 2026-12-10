@@ -37,6 +37,8 @@ describe('MQTT resilience', () => {
     const second = await startApp({ MQTT_CLIENT_ID: clientId });
     apps.push(second);
     await waitFor(async () => (await second.prisma.telemetryReading.count({ where: { tagId: topo.tags.voltage!.id } })) === 5, 20_000);
+    const values = await second.prisma.telemetryReading.findMany({ where: { tagId: topo.tags.voltage!.id }, orderBy: { time: 'asc' }, select: { value: true } });
+    expect(values.map((v) => v.value)).toEqual([230, 231, 232, 233, 234]);
   });
 
   it('reconnects to the broker after an outage and resumes ingestion', async () => {

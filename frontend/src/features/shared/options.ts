@@ -7,15 +7,15 @@ import { api } from '@/lib/api';
 import { qk } from '@/lib/query-keys';
 
 /** Option lists for filters and forms (first 100 / 500 entries, enough for the MVP scale). */
-export function usePlantOptions(activeOnly = false) {
+export function usePlantOptions(activeOnly = false, enabled = true) {
   const params = { pageSize: 100, sortBy: 'name', isActive: activeOnly ? 'true' : undefined };
-  const q = useQuery({ queryKey: qk.plants.list(params), queryFn: ({ signal }) => api.list<PlantDto>('/plants', params, signal) });
+  const q = useQuery({ queryKey: qk.plants.list(params), queryFn: ({ signal }) => api.list<PlantDto>('/plants', params, signal), enabled });
   return { ...q, options: (q.data?.data ?? []).map<SelectOption>((p) => ({ value: p.id, label: `${p.name} (${p.code})` })), plants: q.data?.data ?? [] };
 }
 
-export function useGatewayOptions(plantId?: string) {
+export function useGatewayOptions(plantId?: string, enabled = true) {
   const params = { pageSize: 100, sortBy: 'code', plantId };
-  const q = useQuery({ queryKey: qk.gateways.list(params), queryFn: ({ signal }) => api.list<GatewayDto>('/gateways', params, signal) });
+  const q = useQuery({ queryKey: qk.gateways.list(params), queryFn: ({ signal }) => api.list<GatewayDto>('/gateways', params, signal), enabled });
   return { ...q, options: (q.data?.data ?? []).map<SelectOption>((g) => ({ value: g.id, label: `${g.code} — ${g.name}` })) };
 }
 

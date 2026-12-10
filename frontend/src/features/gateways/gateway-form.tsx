@@ -34,7 +34,7 @@ export function GatewayFormModal({ open, onOpenChange, gateway, defaultPlantId, 
   onCreated?: (result: GatewayWithCredentials) => void;
 }) {
   const editing = !!gateway;
-  const plants = usePlantOptions(true);
+  const plants = usePlantOptions(true, open && !editing);
   const [alert, setAlert] = useFormAlert();
   const ownMetadata = Object.fromEntries(Object.entries(gateway?.metadata ?? {}).filter(([k]) => !isReported(k)));
   const [meta, setMeta] = useState<KeyValueRow[]>(() => toRows(ownMetadata));

@@ -1,10 +1,10 @@
-import pg from 'pg';
+import { Client } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { TEST_DATABASE_URL } from '../support/test-env.js';
 
 /** The global setup applied every migration to a freshly created database; verify the result. */
 describe('migrations on a clean database', () => {
-  const db = new pg.Client({ connectionString: TEST_DATABASE_URL });
+  const db = new Client({ connectionString: TEST_DATABASE_URL });
   beforeAll(() => db.connect());
   afterAll(() => db.end());
 

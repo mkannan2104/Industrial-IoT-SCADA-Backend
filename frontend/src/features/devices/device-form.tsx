@@ -39,8 +39,8 @@ export function DeviceFormModal({ open, onOpenChange, device, defaultGatewayId }
 }) {
   const editing = !!device;
   const [plantId, setPlantId] = useState('');
-  const plants = usePlantOptions(true);
-  const gateways = useGatewayOptions(plantId || undefined);
+  const plants = usePlantOptions(true, open && !editing);
+  const gateways = useGatewayOptions(plantId || undefined, open && !editing);
   const [alert, setAlert] = useFormAlert();
   const [config, setConfig] = useState<KeyValueRow[]>(() => toRows(device?.protocolConfig));
   const form = useForm<Values, unknown, Output>({

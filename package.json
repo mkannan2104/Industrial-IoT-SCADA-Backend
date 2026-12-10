@@ -30,7 +30,7 @@
     "dev:backend": "npm run start:dev -w backend",
     "dev:frontend": "npm run dev -w frontend",
     "demo:setup": "npm run demo:setup -w simulator",
-    "simulator": "npm run start -w simulator"
+    "simulator": "npm run start -w simulator --"
   },
   "allowScripts": {
     "argon2@0.45.2": true,

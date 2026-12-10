@@ -82,7 +82,7 @@ describe('MQTT ingestion through Mosquitto', () => {
   });
 
   it('broker refuses wrong credentials and drops publishes outside the gateway namespace', async () => {
-    await expect(connectGateway(topo.gateway.credentials.username, 'wrong-password')).rejects.toThrow();
+    await expect(connectGateway(topo.gateway.credentials.username, 'wrong-password')).rejects.toThrow(/Connection refused/);
     const before = stats().messages.received;
     // Same gateway, but claiming another plant: the broker ACL drops it before it reaches the backend.
     await publish(gw, topics.telemetry('OTHER-PLANT', topo.gateway.gateway.code, topo.device.code), telemetry([{ tag: 'voltage', value: 1 }]));
@@ -109,7 +109,7 @@ describe('MQTT ingestion through Mosquitto', () => {
 
   it('stops accepting a deactivated gateway at the broker and in ingestion', async () => {
     await t.http().post(`/api/v1/gateways/${topo.gateway.gateway.id}/deactivate`).set('Authorization', `Bearer ${token}`).expect(200);
-    await expect(connectGateway(topo.gateway.credentials.username, topo.gateway.credentials.password)).rejects.toThrow();
+    await expect(connectGateway(topo.gateway.credentials.username, topo.gateway.credentials.password)).rejects.toThrow(/Connection refused/);
     await t.http().post(`/api/v1/gateways/${topo.gateway.gateway.id}/activate`).set('Authorization', `Bearer ${token}`).expect(200);
     const again = await connectGateway(topo.gateway.credentials.username, topo.gateway.credentials.password);
     clients.push(again);

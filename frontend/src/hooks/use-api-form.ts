@@ -18,7 +18,7 @@ export function applyApiError<T extends FieldValues>(err: unknown, setError: Use
       else unmatched.push(issue.path ? `${issue.path}: ${issue.message}` : issue.message);
     }
     if (issues.length > 0 && unmatched.length === 0) return null;
-    return unmatched.length > 0 ? unmatched.join('; ') : err.message;
+    return unmatched.length > 0 ? unmatched.join('; ') : errorMessage(err);
   }
   return errorMessage(err);
 }

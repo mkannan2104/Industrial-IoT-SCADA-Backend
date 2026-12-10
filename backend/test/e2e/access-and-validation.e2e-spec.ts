@@ -61,20 +61,20 @@ describe('access control and validation (e2e)', () => {
     });
 
     it('denies operators every configuration and administration endpoint', async () => {
-      const calls = [
-        t.http().post('/api/v1/plants').send({ code: 'PLANT-X', name: 'X' }),
-        t.http().patch(`/api/v1/plants/${a.plant.id}`).send({ name: 'Renamed' }),
-        t.http().post('/api/v1/gateways').send({ plantId: a.plant.id, code: 'GW-X', name: 'X' }),
-        t.http().post(`/api/v1/gateways/${a.gateway.gateway.id}/rotate-credentials`),
-        t.http().post(`/api/v1/devices/${a.device.id}/deactivate`),
-        t.http().post('/api/v1/tags').send({}),
-        t.http().get('/api/v1/users'),
-        t.http().get('/api/v1/audit-logs'),
-        t.http().get('/api/v1/telemetry/ingestion-stats'),
-      ];
-      for (const call of calls) {
-        const res = await call.set(bearer(operator));
-        expect(res.status, `${res.req.method} ${res.req.path}`).toBe(403);
+      const requests = {
+        'POST /plants': () => t.http().post('/api/v1/plants').send({ code: 'PLANT-X', name: 'X' }),
+        'PATCH /plants/:id': () => t.http().patch(`/api/v1/plants/${a.plant.id}`).send({ name: 'Renamed' }),
+        'POST /gateways': () => t.http().post('/api/v1/gateways').send({ plantId: a.plant.id, code: 'GW-X', name: 'X' }),
+        'POST /gateways/:id/rotate-credentials': () => t.http().post(`/api/v1/gateways/${a.gateway.gateway.id}/rotate-credentials`),
+        'POST /devices/:id/deactivate': () => t.http().post(`/api/v1/devices/${a.device.id}/deactivate`),
+        'POST /tags': () => t.http().post('/api/v1/tags').send({}),
+        'GET /users': () => t.http().get('/api/v1/users'),
+        'GET /audit-logs': () => t.http().get('/api/v1/audit-logs'),
+        'GET /telemetry/ingestion-stats': () => t.http().get('/api/v1/telemetry/ingestion-stats'),
+      };
+      for (const [label, send] of Object.entries(requests)) {
+        const res = await send().set(bearer(operator));
+        expect(res.status, label).toBe(403);
       }
     });
   });

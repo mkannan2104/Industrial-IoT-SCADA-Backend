@@ -39,6 +39,8 @@ describe('acceptance scenario (e2e)', () => {
 
   it('1. admin signs in', async () => {
     admin = (await login(t, ADMIN.email, ADMIN.password)).token;
+    const me = await t.http().get('/api/v1/auth/me').set(bearer(admin)).expect(200);
+    expect(me.body.data).toMatchObject({ email: ADMIN.email, role: 'ADMIN' });
   });
 
   it('2-5. admin creates plants, a gateway (credentials shown once), an energy meter and four tags', async () => {
@@ -89,7 +91,8 @@ describe('acceptance scenario (e2e)', () => {
 
   it('11. latest values are served from the database', async () => {
     const res = await t.http().get(`/api/v1/telemetry/latest?plantId=${a.plant.id}`).set(bearer(operator)).expect(200);
-    const byKey = Object.fromEntries((res.body.data as LatestReadingDto[]).map((r) => [r.key, r.value]));
+    const rows: LatestReadingDto[] = res.body.data;
+    const byKey = Object.fromEntries(rows.map((r) => [r.key, r.value]));
     expect(byKey).toEqual({ voltage: 231.2, current: 42.5, power: 9.8, temperature: 38.1 });
   });
 
@@ -105,7 +108,7 @@ describe('acceptance scenario (e2e)', () => {
       .get(`/api/v1/telemetry/history?tagIds=${a.tags.voltage!.id}&from=${from}&to=${to}`)
       .set(bearer(operator))
       .expect(200);
-    const history = res.body.data as HistoryResponse;
+    const history: HistoryResponse = res.body.data;
     expect(history.mode).toBe('raw');
     expect(history.series[0]!.points.map((p) => p.v)).toEqual([231.2, 231, 232, 233]);
   });
