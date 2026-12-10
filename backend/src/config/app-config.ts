@@ -10,9 +10,9 @@ export const envSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
   DATABASE_URL: z.string().regex(/^postgres(ql)?:\/\//, 'DATABASE_URL must be a postgres:// URL'),
   DATABASE_POOL_SIZE: z.coerce.number().int().min(1).max(100).default(10),
+  /** Browser origins allowed to call the API (comma-separated). Also used for the Origin check on cookie endpoints. */
   CORS_ORIGINS: z
     .string()
-    .default('http://localhost:3000')
     .transform((s) => s.split(',').map((o) => o.trim()).filter(Boolean))
     .pipe(z.array(z.url()).min(1)),
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(10).default(0),

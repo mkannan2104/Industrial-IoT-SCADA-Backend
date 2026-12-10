@@ -3,6 +3,7 @@ import { captureError } from '../../test/support/doubles.js';
 import { buildConfig, ConfigValidationError } from './app-config.js';
 
 const base = {
+  CORS_ORIGINS: 'http://console.test',
   DATABASE_URL: 'postgresql://u:p@localhost:5432/db',
   JWT_ACCESS_SECRET: 'x'.repeat(40),
   MQTT_URL: 'mqtt://localhost:1883',
@@ -27,6 +28,11 @@ describe('buildConfig', () => {
     expect(issues).toContain('MQTT_URL');
     expect(issues).toContain('PORT');
     expect(issues).not.toContain('short-secret');
+  });
+
+  it('requires explicit CORS origins', () => {
+    const { CORS_ORIGINS: _omit, ...withoutCors } = base;
+    expect(() => buildConfig(withoutCors)).toThrow(ConfigValidationError);
   });
 
   it('refuses the example secret in production', () => {

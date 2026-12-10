@@ -24,7 +24,8 @@ type HandlerName = keyof Handlers;
 
 type IxSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
 
-const SOCKET_URL = process.env.NEXT_PUBLIC_SOCKET_URL ?? 'http://localhost:4000';
+// Inlined at build time; next.config.ts refuses to build without it.
+const SOCKET_URL = process.env.NEXT_PUBLIC_SOCKET_URL;
 
 /**
  * Owns the Socket.IO connection for the signed-in user.
@@ -59,6 +60,7 @@ export class RealtimeClient {
 
   start(): void {
     if (this.socket) return;
+    if (!SOCKET_URL) throw new Error('NEXT_PUBLIC_SOCKET_URL was not set when the console was built');
     this.setStatus('connecting');
     const socket = this.factory(`${SOCKET_URL}${REALTIME_NAMESPACE}`, {
       transports: ['websocket'],

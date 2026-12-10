@@ -10,6 +10,7 @@ export function unitConfig(overrides: Record<string, string> = {}): AppConfig {
     MQTT_SERVICE_USERNAME: 'svc',
     MQTT_SERVICE_PASSWORD: 'unit-test-mqtt-password',
     REALTIME_FLUSH_INTERVAL_MS: '1000',
+    CORS_ORIGINS: 'http://console.test',
     ...overrides,
   });
 }

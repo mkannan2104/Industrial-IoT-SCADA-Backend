@@ -1,19 +1,26 @@
 import { z } from 'zod';
 import { codeSchema, descriptionSchema, nameSchema, paginationQuerySchema, queryBoolean } from './common.js';
 
+/**
+ * True when the runtime knows the IANA zone, including aliases such as Asia/Kolkata (ICU lists only
+ * canonical names in Intl.supportedValuesOf). Intl signals an unknown zone with a RangeError, which is
+ * the expected "invalid" outcome here; any other error propagates.
+ */
+function isKnownTimeZone(tz: string): boolean {
+  try {
+    return new Intl.DateTimeFormat('en-US', { timeZone: tz }).resolvedOptions().timeZone.length > 0;
+  } catch (err) {
+    if (err instanceof RangeError) return false;
+    throw err;
+  }
+}
+
 const timezoneSchema = z
   .string()
   .trim()
   .min(1)
   .max(64)
-  .refine((tz) => {
-    try {
-      new Intl.DateTimeFormat('en-US', { timeZone: tz });
-      return true;
-    } catch {
-      return false;
-    }
-  }, 'Unknown IANA time zone');
+  .refine(isKnownTimeZone, 'Unknown IANA time zone');
 
 export const createPlantSchema = z.object({
   code: codeSchema,

@@ -12,7 +12,16 @@ if (existsSync(rootEnv)) {
   }
 }
 
-const backend = (process.env.BACKEND_INTERNAL_URL ?? 'http://localhost:4000').replace(/\/$/, '');
+function requiredUrl(name: string): string {
+  const value = process.env[name];
+  if (!value || !URL.canParse(value)) {
+    throw new Error(`${name} must be set to an absolute URL (copy .env.example to .env, or pass it as a build argument)`);
+  }
+  return value.replace(/\/$/, '');
+}
+
+const backend = requiredUrl('BACKEND_INTERNAL_URL');
+const socketUrl = requiredUrl('NEXT_PUBLIC_SOCKET_URL');
 
 const nextConfig: NextConfig = {
   output: 'standalone',
@@ -21,7 +30,7 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   reactStrictMode: true,
   env: {
-    NEXT_PUBLIC_SOCKET_URL: process.env.NEXT_PUBLIC_SOCKET_URL ?? 'http://localhost:4000',
+    NEXT_PUBLIC_SOCKET_URL: socketUrl,
   },
   turbopack: {
     root: resolve(import.meta.dirname, '..'),
