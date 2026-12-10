@@ -19,13 +19,9 @@ import { useCan } from '@/hooks/use-session';
 import { api } from '@/lib/api';
 import { formatDateTime } from '@/lib/format';
 import { qk } from '@/lib/query-keys';
+import { ACTIVE_FILTER } from '../shared/labels';
 import { useListState } from '../shared/use-list-state';
 import { PlantFormModal } from './plant-form';
-
-export const ACTIVE_FILTER = [
-  { value: 'true', label: 'Active' },
-  { value: 'false', label: 'Inactive' },
-];
 
 export function PlantsList() {
   const router = useRouter();

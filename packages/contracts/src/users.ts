@@ -1,10 +1,10 @@
 import { z } from 'zod';
 import { paginationQuerySchema, queryBoolean } from './common.js';
-import { passwordSchema } from './auth.js';
+import { emailSchema, passwordSchema } from './auth.js';
 import { ROLES, type Role } from './enums.js';
 
 export const createUserSchema = z.object({
-  email: z.email('Enter a valid email address').trim().toLowerCase(),
+  email: emailSchema,
   fullName: z.string().trim().min(1, 'Required').max(120),
   role: z.enum(ROLES),
   password: passwordSchema,

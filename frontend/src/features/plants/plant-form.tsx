@@ -16,13 +16,14 @@ import { blanksToNull, dropBlanks } from '../shared/form-values';
 import { useMutationToast } from '../shared/use-mutation-toast';
 
 type Values = z.input<typeof createPlantSchema>;
+type Output = z.output<typeof createPlantSchema>;
 const FIELDS = ['code', 'name', 'description', 'location', 'timezone'] as const;
 
 export function PlantFormModal({ open, onOpenChange, plant }: { open: boolean; onOpenChange: (o: boolean) => void; plant?: PlantDto }) {
   const editing = !!plant;
   const [alert, setAlert] = useFormAlert();
-  const form = useForm<Values>({
-    resolver: zodResolver(editing ? (createPlantSchema.extend({ code: z.string() }) as typeof createPlantSchema) : createPlantSchema),
+  const form = useForm<Values, unknown, Output>({
+    resolver: zodResolver(createPlantSchema),
     values: {
       code: plant?.code ?? '',
       name: plant?.name ?? '',
@@ -32,7 +33,7 @@ export function PlantFormModal({ open, onOpenChange, plant }: { open: boolean; o
     },
   });
   const m = useMutationToast({
-    mutationFn: async (v: Values) => {
+    mutationFn: async (v: Output) => {
       if (!editing) return api.post<PlantDto>('/plants', dropBlanks(v));
       const { code: _code, ...rest } = v;
       void _code;
@@ -75,7 +76,7 @@ export function PlantFormModal({ open, onOpenChange, plant }: { open: boolean; o
           <FormAlert message={alert} />
         </div>
         <FormField label="Code" htmlFor="plant-code" error={errors.code?.message} required hint="e.g. PLANT-A">
-          <Input id="plant-code" disabled={editing} aria-invalid={!!errors.code} {...register('code')} />
+          <Input id="plant-code" readOnly={editing} aria-invalid={!!errors.code} {...register('code')} />
         </FormField>
         <FormField label="Name" htmlFor="plant-name" error={errors.name?.message} required>
           <Input id="plant-name" aria-invalid={!!errors.name} {...register('name')} />

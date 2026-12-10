@@ -12,7 +12,7 @@ export interface TabDef {
 export function Tabs({ tabs, defaultValue }: { tabs: TabDef[]; defaultValue?: string }) {
   return (
     <RTabs.Root defaultValue={defaultValue ?? tabs[0]?.value}>
-      <RTabs.List className="flex gap-1 border-b border-border" aria-label="Sections">
+      <RTabs.List className="flex gap-1 overflow-x-auto border-b border-border px-3" aria-label="Sections">
         {tabs.map((t) => (
           <RTabs.Trigger
             key={t.value}
@@ -24,7 +24,7 @@ export function Tabs({ tabs, defaultValue }: { tabs: TabDef[]; defaultValue?: st
         ))}
       </RTabs.List>
       {tabs.map((t) => (
-        <RTabs.Content key={t.value} value={t.value} className="pt-4 outline-none">
+        <RTabs.Content key={t.value} value={t.value} className="outline-none">
           {t.content}
         </RTabs.Content>
       ))}
