@@ -10,7 +10,6 @@ WORKDIR /app
 COPY package.json package-lock.json tsconfig.base.json ./
 COPY packages/contracts/package.json packages/contracts/
 COPY backend/package.json backend/
-COPY simulator/package.json simulator/
 COPY frontend/package.json frontend/
 
 # ---- build: full install of contracts + backend, compile both ---------------------------------------------

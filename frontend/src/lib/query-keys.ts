@@ -16,6 +16,8 @@ export const qk = {
     root: ['gateways'] as const,
     list: (p?: Params) => ['gateways', 'list', p ?? {}] as const,
     detail: (id: string) => ['gateways', 'detail', id] as const,
+    /** Under the gateways root: device, tag and gateway changes that invalidate it refresh the configuration too. */
+    config: (id: string) => ['gateways', 'config', id] as const,
   },
   devices: {
     root: ['devices'] as const,

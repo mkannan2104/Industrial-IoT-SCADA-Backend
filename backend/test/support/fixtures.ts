@@ -10,11 +10,12 @@ export interface Topology {
 
 const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
 
+/** Energy-meter tags with the Modbus registers the gateway reads them from. */
 export const ENERGY_TAGS = [
-  { key: 'voltage', name: 'Voltage L1-N', dataType: 'FLOAT', unit: 'V', pollingIntervalMs: 1000, rangeMin: 0, rangeMax: 500, warnHigh: 245, alarmHigh: 255 },
-  { key: 'current', name: 'Current L1', dataType: 'FLOAT', unit: 'A', pollingIntervalMs: 1000, rangeMin: 0, rangeMax: 200 },
-  { key: 'power', name: 'Active power', dataType: 'FLOAT', unit: 'kW', pollingIntervalMs: 1000, rangeMin: 0, rangeMax: 100 },
-  { key: 'temperature', name: 'Enclosure temperature', dataType: 'FLOAT', unit: '°C', pollingIntervalMs: 1000, rangeMin: -40, rangeMax: 150, warnHigh: 60, alarmHigh: 75 },
+  { key: 'voltage', name: 'Voltage L1-N', dataType: 'FLOAT', unit: 'V', pollingIntervalMs: 1000, rangeMin: 0, rangeMax: 500, warnHigh: 245, alarmHigh: 255, source: { registerType: 'holding', address: 0, scale: 0.1 } },
+  { key: 'current', name: 'Current L1', dataType: 'FLOAT', unit: 'A', pollingIntervalMs: 1000, rangeMin: 0, rangeMax: 200, source: { registerType: 'holding', address: 1, scale: 0.01 } },
+  { key: 'power', name: 'Active power', dataType: 'FLOAT', unit: 'kW', pollingIntervalMs: 1000, rangeMin: 0, rangeMax: 100, source: { registerType: 'holding', address: 2, format: 'float32' } },
+  { key: 'temperature', name: 'Enclosure temperature', dataType: 'FLOAT', unit: '°C', pollingIntervalMs: 1000, rangeMin: -40, rangeMax: 150, warnHigh: 60, alarmHigh: 75, source: { registerType: 'input', address: 0, format: 'int16', scale: 0.1 } },
 ] as const;
 
 /** Creates plant → gateway → energy meter → tags through the public API (the real provisioning path). */

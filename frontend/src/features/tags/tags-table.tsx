@@ -1,14 +1,23 @@
 'use client';
 
 import { Pencil } from 'lucide-react';
-import type { TagDto } from '@industrix/contracts';
+import { describeTagSource, tagSourceRequired, type TagDto } from '@industrix/contracts';
 import { DataTable, type SortState } from '@/components/ui/data-table';
 import { IconButton } from '@/components/ui/icon-button';
-import { StatusBadge } from '@/components/ui/status-badge';
+import { Badge, StatusBadge } from '@/components/ui/status-badge';
 import type { ReactNode } from 'react';
 import { DATA_TYPE_LABELS } from '../shared/labels';
 import { tagLimitsSummary } from '../shared/resource-tables';
 import { TagActivationMenu } from './tag-activation';
+
+/** Where the gateway reads the tag; a Modbus/OPC UA tag without a source cannot be polled. */
+export function TagSourceCell({ tag }: { tag: Pick<TagDto, 'source' | 'device'> }) {
+  if (!tag.source && tagSourceRequired(tag.device.protocol)) {
+    return <span title="The gateway cannot poll this tag until its source is set"><Badge tone="warn">Not mapped</Badge></span>;
+  }
+  const text = describeTagSource(tag.device.protocol, tag.source);
+  return <span title={text} className="block max-w-64 truncate font-mono text-sm text-text-muted">{text}</span>;
+}
 
 export function TagsTable({ rows, loading, empty, sort, onSortChange, onEdit, showDevice = true, canManage }: {
   rows: TagDto[] | undefined;
@@ -34,6 +43,7 @@ export function TagsTable({ rows, loading, empty, sort, onSortChange, onEdit, sh
         { key: 'name', header: 'Name', sortKey: 'name', cell: (t) => <span className="font-medium">{t.name}</span> },
         ...(showDevice ? [{ key: 'device', header: 'Device', cell: (t: TagDto) => <span className="font-mono text-sm">{t.device.code}</span> }, { key: 'plant', header: 'Plant', cell: (t: TagDto) => t.plant.name }] : []),
         { key: 'type', header: 'Type', cell: (t) => DATA_TYPE_LABELS[t.dataType] },
+        { key: 'source', header: 'Source', cell: (t) => <TagSourceCell tag={t} /> },
         { key: 'unit', header: 'Unit', cell: (t) => t.unit ?? '—' },
         { key: 'poll', header: 'Polling', align: 'right', cell: (t) => <span className="tabular">{t.pollingIntervalMs} ms</span> },
         { key: 'limits', header: 'Thresholds', cell: (t) => <span className="tabular text-sm text-text-muted">{tagLimitsSummary(t)}</span> },

@@ -41,7 +41,7 @@ flowchart LR
 
 | Component | Technology | Responsibility |
 |---|---|---|
-| Edge gateway | customer hardware (simulated by `simulator/`) | Polls field devices, publishes telemetry, heartbeat and status |
+| Edge gateway | customer hardware | Polls field devices, publishes telemetry, heartbeat and status |
 | Broker | Mosquitto 2.1 + dynamic security | Authenticates each gateway; ACL limits it to its own topic prefix |
 | Backend | NestJS 12 (ESM), Prisma 7, mqtt.js 5, Socket.IO 4 | REST API, ingestion, device health, realtime fan-out, audit |
 | Database | PostgreSQL 17 + TimescaleDB | Configuration, users, audit; telemetry in a hypertable |
@@ -64,6 +64,7 @@ consumers.
 | `device-health` | status transitions, offline sweep, connectivity history | publishes `connectivity.changed` |
 | `realtime` | Socket.IO gateway, per-plant rooms, coalesced telemetry broadcast | consumes `telemetry.persisted`, `connectivity.changed`, `config.changed` |
 | `dashboard` | fleet and plant summaries | — |
+| `gateway-config` | builds the configuration a gateway polls (devices, settings, tag sources), content-hash version, retained MQTT notice on change | consumes `config.changed` |
 | `connection-tests` | gateway-executed connection tests: request publish, progress from `diagnostics/response`, deadlines | publishes `connection-test.updated` (consumed by `realtime`) |
 | `audit` | append-only audit records (written in the same transaction as the change) | — |
 | `health` | liveness/readiness | — |
@@ -189,6 +190,7 @@ erDiagram
     float range_min_max "physical range (rejects)"
     float warn_alarm_limits "display only"
     int polling_interval_ms
+    jsonb source "register / node / field, validated per protocol (null = not mapped)"
   }
   TELEMETRY_READING {
     uuid tag_id PK

@@ -8,7 +8,6 @@ coverage/
 .env.*
 !.env.example
 backend/src/generated/
-simulator/.demo/
 .DS_Store
 *.log
 next-env.d.ts

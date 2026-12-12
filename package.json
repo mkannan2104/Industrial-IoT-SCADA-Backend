@@ -11,12 +11,11 @@
   "workspaces": [
     "packages/contracts",
     "backend",
-    "frontend",
-    "simulator"
+    "frontend"
   ],
   "scripts": {
     "build:contracts": "npm run build -w @industrix/contracts",
-    "build": "npm run build:contracts && npm run build -w backend && npm run build -w frontend && npm run build -w simulator",
+    "build": "npm run build:contracts && npm run build -w backend && npm run build -w frontend",
     "lint": "npm run lint --workspaces --if-present",
     "typecheck": "npm run build:contracts && npm run typecheck --workspaces --if-present",
     "test": "npm run build:contracts && npm run test --workspaces --if-present",
@@ -28,9 +27,7 @@
     "db:migrate": "npm run db:migrate -w backend",
     "db:seed": "npm run db:seed -w backend",
     "dev:backend": "npm run start:dev -w backend",
-    "dev:frontend": "npm run dev -w frontend",
-    "demo:setup": "npm run demo:setup -w simulator",
-    "simulator": "npm run start -w simulator --"
+    "dev:frontend": "npm run dev -w frontend"
   },
   "allowScripts": {
     "argon2@0.45.2": true,

@@ -20,6 +20,7 @@ import { formatDateTime, formatDuration } from '@/lib/format';
 import { qk } from '@/lib/query-keys';
 import { ConnectionTestDialog } from '../diagnostics/connection-test-dialog';
 import { ConnectionTestHistory } from '../diagnostics/connection-test-history';
+import { TestTargetPicker, useTestTarget } from '../diagnostics/test-target';
 import { useConnectionTestRunner } from '../diagnostics/use-connection-test';
 import { ActivationButton } from '../shared/activation-button';
 import { ConnectivityEvents } from '../shared/connectivity-events';
@@ -75,15 +76,20 @@ function DeviceLatest({ deviceId }: { deviceId: string }) {
 export function DeviceConnection({ device, canTest }: { device: DeviceDto; canTest: boolean }) {
   const runner = useConnectionTestRunner();
   const [open, setOpen] = useState(false);
+  const [targetLabel, setTargetLabel] = useState<string | undefined>(undefined);
   const fields = describeFields(device.protocol, device.protocolConfig);
   const testable = device.protocol !== 'MQTT';
-  const request = { deviceId: device.id };
+  const target = useTestTarget(device.protocol, device.id, canTest && testable);
   const startTest = () => {
-    runner.run(request);
+    const built = target.build();
+    if (!built) return;
+    runner.run(built.target ? { deviceId: device.id, target: built.target } : { deviceId: device.id });
+    setTargetLabel(built.label);
     setOpen(true);
   };
   const openRun = (t: ConnectionTestDto) => {
-    runner.show(t.id, request);
+    runner.show(t.id, { deviceId: device.id });
+    setTargetLabel(t.target);
     setOpen(true);
   };
   return (
@@ -100,15 +106,20 @@ export function DeviceConnection({ device, canTest }: { device: DeviceDto; canTe
         description="Run by the gateway with read-only requests to check that it can reach this device."
         className="lg:col-span-2"
         bodyClassName="p-0"
-        actions={canTest && testable && <Button size="sm" icon={<PlugZap className="size-3.5" />} onClick={startTest}>Test connection</Button>}
       >
+        {canTest && testable && (
+          <div className="flex flex-col gap-2 border-b border-border px-4 py-3 sm:flex-row sm:items-start sm:justify-between">
+            <TestTargetPicker state={target} idPrefix="device-test" />
+            <Button size="sm" className="shrink-0 self-start" icon={<PlugZap className="size-3.5" />} onClick={startTest}>Test connection</Button>
+          </div>
+        )}
         <ConnectionTestHistory deviceId={device.id} onOpen={openRun} />
       </Card>
       <ConnectionTestDialog
         open={open}
         onOpenChange={setOpen}
         runner={runner}
-        context={{ gateway: device.gateway.code, protocol: device.protocol, config: device.protocolConfig, device: device.code }}
+        context={{ gateway: device.gateway.code, protocol: device.protocol, config: device.protocolConfig, device: device.code, target: targetLabel }}
       />
     </div>
   );

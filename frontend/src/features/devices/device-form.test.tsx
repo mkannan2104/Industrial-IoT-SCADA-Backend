@@ -39,7 +39,7 @@ describe('DeviceFormModal protocol settings', () => {
     renderWithProviders(<DeviceFormModal open onOpenChange={vi.fn()} device={rtuDevice} />);
 
     expect(screen.getByText('Modbus RTU settings')).toBeInTheDocument();
-    expect(screen.getByText(/RS-485 line settings must match every device on the bus/)).toBeInTheDocument();
+    expect(screen.getByText('All devices on one serial port must use the same baud rate, parity, data and stop bits; each needs its own slave ID.')).toBeInTheDocument();
     expect(screen.getByLabelText(/^Serial port/)).toHaveValue('/dev/ttyUSB0');
     expect(screen.getByLabelText('Baud rate')).toHaveValue('19200');
     expect(screen.getByLabelText('Parity')).toHaveValue('even');
@@ -113,6 +113,60 @@ describe('DeviceFormModal protocol settings', () => {
   });
 });
 
+describe('DeviceFormModal conflicts', () => {
+  it('shows RS-485 bus conflicts next to the conflicting settings', async () => {
+    stubFetch((_url, init) =>
+      init?.method === 'PATCH'
+        ? jsonResponse(409, {
+            error: {
+              code: 'BUS_CONFLICT',
+              message: 'Settings conflict with other devices on /dev/ttyUSB0',
+              details: [
+                { path: 'protocolConfig.baudRate', message: 'Other devices on /dev/ttyUSB0 use 9600 baud; all devices on one RS-485 line must use the same settings' },
+                { path: 'protocolConfig.slaveId', message: 'Slave ID 3 is already used by EM-002 on /dev/ttyUSB0' },
+              ],
+            },
+          })
+        : undefined,
+    );
+    renderWithProviders(<DeviceFormModal open onOpenChange={vi.fn()} device={rtuDevice} />);
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Save changes' }));
+
+    expect(await screen.findByText('Slave ID 3 is already used by EM-002 on /dev/ttyUSB0')).toBeInTheDocument();
+    expect(screen.getByText(/Other devices on \/dev\/ttyUSB0 use 9600 baud/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Slave ID')).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByLabelText('Baud rate')).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.queryByText('Settings conflict with other devices on /dev/ttyUSB0')).not.toBeInTheDocument();
+  });
+
+  it('shows a Modbus TCP unit conflict at the unit ID', async () => {
+    stubFetch((_url, init) =>
+      init?.method === 'PATCH'
+        ? jsonResponse(409, { error: { code: 'BUS_CONFLICT', message: 'Conflict', details: [{ path: 'protocolConfig.unitId', message: 'Unit 1 at 192.168.1.20:502 is already used by EM-002' }] } })
+        : undefined,
+    );
+    renderWithProviders(<DeviceFormModal open onOpenChange={vi.fn()} device={rtuDevice} />);
+    await selectProtocol('Modbus TCP');
+    await setField(/^Host/, '192.168.1.20');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText('Unit 1 at 192.168.1.20:502 is already used by EM-002')).toBeInTheDocument();
+    expect(screen.getByLabelText('Unit ID')).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it('explains that mapped tags block a protocol family change', async () => {
+    stubFetch((_url, init) =>
+      init?.method === 'PATCH'
+        ? jsonResponse(409, { error: { code: 'TAGS_MAPPED', message: '4 tags have Modbus sources; remove their mappings before switching to OPC UA', details: { count: 4 } } })
+        : undefined,
+    );
+    renderWithProviders(<DeviceFormModal open onOpenChange={vi.fn()} device={rtuDevice} />);
+    await selectProtocol('OPC UA');
+    await setField(/^Endpoint URL/, 'opc.tcp://10.0.0.9:4840');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('4 tags have Modbus sources; remove their mappings before switching to OPC UA');
+  });
+});
+
 describe('DeviceFormModal connection test', () => {
   it('tests the unsaved settings on the device gateway', async () => {
     const fetchMock = stubFetch((url, init) =>
@@ -138,6 +192,28 @@ describe('DeviceFormModal connection test', () => {
       protocol: 'MODBUS_RTU',
       protocolConfig: { serialPort: '/dev/ttyUSB1', baudRate: 19200, dataBits: 8, parity: 'even', stopBits: 1, slaveId: 5, timeoutMs: 1000 },
     });
+  });
+
+  it('tests a custom node of unsaved OPC UA settings', async () => {
+    const fetchMock = stubFetch((url, init) =>
+      init?.method === 'POST' ? jsonResponse(202, { data: connectionTest({ device: null, protocol: 'OPC_UA', target: 'ns=2;s=Line1.Speed' }) }) : url.includes('/connection-tests/') ? jsonResponse(200, { data: connectionTest({ device: null, protocol: 'OPC_UA', target: 'ns=2;s=Line1.Speed' }) }) : undefined,
+    );
+    renderWithProviders(<DeviceFormModal open onOpenChange={vi.fn()} device={rtuDevice} />);
+    await selectProtocol('OPC UA');
+    await setField(/^Endpoint URL/, 'opc.tcp://10.0.0.9:4840');
+    const target = screen.getByLabelText('What to read');
+    expect(within(target).getAllByRole('option').map((o) => o.textContent)).toEqual(['Default (ServerStatus.State)', 'Custom node']);
+    await userEvent.setup().selectOptions(target, 'Custom node');
+    await setField('Node ID', 'Line1.Speed');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Test connection' }));
+    expect(screen.getByText('Enter a node ID such as ns=2;s=Line1.Temperature')).toBeInTheDocument();
+    expect(calls(fetchMock, 'POST')).toHaveLength(0);
+
+    await setField('Node ID', 'ns=2;s=Line1.Speed');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Test connection' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Connection test' });
+    expect(await within(dialog).findByText('ns=2;s=Line1.Speed')).toBeInTheDocument();
+    expect(JSON.parse(calls(fetchMock, 'POST')[0]![1]!.body as string)).toMatchObject({ gatewayId: IDS.gateway, protocol: 'OPC_UA', target: { nodeId: 'ns=2;s=Line1.Speed' } });
   });
 
   it('needs a gateway before a new device can be tested', async () => {

@@ -9,7 +9,7 @@ Toolchain verified locally: Node 26, npm 11, Docker 29 / Compose v5, Mosquitto 2
 ## Architecture decisions
 | Area | Decision | Rationale |
 |---|---|---|
-| Repo layout | npm workspaces: `backend/`, `frontend/`, `simulator/`, `packages/contracts/` | One checkout, shared realtime/MQTT contracts, independent builds |
+| Repo layout | npm workspaces: `backend/`, `frontend/`, `packages/contracts/` | One checkout, shared realtime/MQTT contracts, independent builds |
 | Backend | NestJS 12 modular monolith, TypeScript 6.0 | TS 7 is not yet supported by ts-jest / typescript-eslint |
 | ORM | Prisma 7 (`prisma-client` generator + `@prisma/adapter-pg`) | Typed queries, reproducible SQL migrations; raw SQL migration for TimescaleDB |
 | Database | PostgreSQL 17 + TimescaleDB, `telemetry_readings` hypertable | Falls back to a plain indexed table when the extension is unavailable |
@@ -41,7 +41,6 @@ Toolchain verified locally: Node 26, npm 11, Docker 29 / Compose v5, Mosquitto 2
 - [x] Dashboard summary
 - [x] Audit log
 - [x] Realtime gateway (Socket.IO)
-- [x] Simulator + demo provisioning script
 - [x] Frontend design system + all screens
 - [x] Tests: unit, integration, e2e, frontend
 - [x] Docs: README, architecture, ER, MQTT spec, socket spec, API, security, limitations

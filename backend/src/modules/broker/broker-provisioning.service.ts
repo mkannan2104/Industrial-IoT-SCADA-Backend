@@ -25,17 +25,24 @@ import {
  *  - EXCEPT its diagnostics request topic (higher-priority deny: a gateway cannot forge platform requests),
  *  - subscribe only to its own diagnostics request topic (read-only connection tests; no other downlink).
  */
+/**
+ * Gateway role: publish below its own prefix, except the two platform → gateway topics (connection-test requests
+ * and configuration notices), which it may only subscribe to.
+ */
 export function gatewayAcls(plantCode: string, gatewayCode: string): DynsecAcl[] {
-  const request = topics.diagnosticsRequest(plantCode, gatewayCode);
+  const downlinks = [topics.diagnosticsRequest(plantCode, gatewayCode), topics.config(plantCode, gatewayCode)];
   return [
-    { acltype: 'publishClientSend', topic: request, priority: 10, allow: false },
+    ...downlinks.map((topic): DynsecAcl => ({ acltype: 'publishClientSend', topic, priority: 10, allow: false })),
     { acltype: 'publishClientSend', topic: `${topics.gatewayPrefix(plantCode, gatewayCode)}/#`, priority: 0, allow: true },
-    { acltype: 'subscribePattern', topic: request, priority: 0, allow: true },
+    ...downlinks.map((topic): DynsecAcl => ({ acltype: 'subscribePattern', topic, priority: 0, allow: true })),
   ];
 }
 
-/** The backend may publish connection-test requests to any gateway, and nothing else outside $CONTROL. */
-export const SERVICE_ACLS: DynsecAcl[] = [{ acltype: 'publishClientSend', topic: topics.diagnosticsRequest('+', '+'), priority: 0, allow: true }];
+/** The backend may publish connection-test requests and configuration notices to any gateway, nothing else outside $CONTROL. */
+export const SERVICE_ACLS: DynsecAcl[] = [
+  { acltype: 'publishClientSend', topic: topics.diagnosticsRequest('+', '+'), priority: 0, allow: true },
+  { acltype: 'publishClientSend', topic: topics.config('+', '+'), priority: 0, allow: true },
+];
 
 const COMMAND_TIMEOUT_MS = 5_000;
 const CONNECT_WAIT_MS = 3_000;
@@ -120,14 +127,15 @@ export class BrokerProvisioningService implements OnModuleInit, OnModuleDestroy 
    * Makes sure a gateway provisioned before connection tests existed may receive test requests.
    * Adds only missing ACLs (adding ACLs makes the broker reconnect clients of that role once).
    */
-  async ensureDiagnosticsAccess(plantCode: string, gatewayCode: string): Promise<void> {
+  /** Adds ACLs that roles created by older versions lack (downlink subscriptions). Cached per gateway. */
+  async ensureGatewayAccess(plantCode: string, gatewayCode: string): Promise<void> {
     if (this.verifiedGatewayRoles.has(gatewayCode)) return;
     await this.ensureRole(gatewayRoleName(gatewayCode), `INDUSTRIX gateway ${gatewayCode}`, gatewayAcls(plantCode, gatewayCode));
     this.verifiedGatewayRoles.add(gatewayCode);
   }
 
   /** Publishes a platform → gateway message (QoS 1) with the service account. */
-  async publish(topic: string, payload: unknown): Promise<void> {
+  async publish(topic: string, payload: unknown, opts: { retain?: boolean } = {}): Promise<void> {
     await this.waitForConnection(CONNECT_WAIT_MS);
     const client = this.client;
     if (!client?.connected) throw Errors.serviceUnavailable('BROKER_UNAVAILABLE', 'The MQTT broker is not reachable; try again shortly');
@@ -136,7 +144,7 @@ export class BrokerProvisioningService implements OnModuleInit, OnModuleDestroy 
       throw err;
     }));
     try {
-      await client.publishAsync(topic, JSON.stringify(payload), { qos: 1 });
+      await client.publishAsync(topic, JSON.stringify(payload), { qos: 1, retain: opts.retain ?? false });
     } catch (err) {
       this.logger.error({ err, topic }, 'Publishing to the broker failed');
       throw Errors.serviceUnavailable('BROKER_UNAVAILABLE', 'Could not deliver the request to the broker');
@@ -145,7 +153,7 @@ export class BrokerProvisioningService implements OnModuleInit, OnModuleDestroy 
 
   /** Grants the backend service account the right to publish test requests (once per broker). */
   private async ensureServiceRole(): Promise<void> {
-    await this.ensureRole(SERVICE_ROLE, 'INDUSTRIX backend: connection-test requests', SERVICE_ACLS);
+    await this.ensureRole(SERVICE_ROLE, 'INDUSTRIX backend: connection-test requests and configuration notices', SERVICE_ACLS);
     const username = this.config.mqtt.username;
     const res = await this.run({ command: 'getClient', username });
     const client = getClientDataSchema.parse(res.data).client;

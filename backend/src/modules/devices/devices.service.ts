@@ -1,6 +1,7 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import {
   parseProtocolConfig,
+  sameSourceFamily,
   type CreateDeviceInput,
   type DeviceDto,
   type DeviceProtocol,
@@ -13,11 +14,12 @@ import { APP_CONFIG } from '../../config/config.module.js';
 import type { AppConfig } from '../../config/app-config.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
 import { isUniqueViolation } from '../../common/prisma/prisma-errors.js';
-import { Errors } from '../../common/http/app-exception.js';
+import { AppException, Errors } from '../../common/http/app-exception.js';
 import { iso, pageArgs, paginated } from '../../common/http/pagination.js';
 import type { RequestMeta } from '../../common/http/request-context.js';
 import { DomainEventBus } from '../../common/events/domain-events.js';
-import type { Prisma } from '../../generated/prisma/client.js';
+import { Prisma } from '../../generated/prisma/client.js';
+import { busConflicts } from './bus-rules.js';
 import { primitiveRecord } from '../../common/utils/json.js';
 import { AuditService, diffFields } from '../audit/audit.service.js';
 import { PlantAccessService } from '../access/plant-access.service.js';
@@ -33,6 +35,28 @@ export function normalizeProtocolConfig(protocol: DeviceProtocol, config: unknow
     );
   }
   return parsed.data;
+}
+
+const FIELD_BUS_PROTOCOLS: readonly DeviceProtocol[] = ['MODBUS_RTU', 'MODBUS_TCP'];
+
+/**
+ * Rejects settings that clash with other active devices on the same gateway (shared RS-485 line, duplicate Modbus
+ * TCP unit). Runs inside the write transaction under a per-gateway lock, so concurrent saves cannot both pass.
+ */
+async function assertBusConsistent(
+  tx: Prisma.TransactionClient,
+  candidate: { id?: string; gatewayId: string; protocol: DeviceProtocol; config: ProtocolConfig },
+): Promise<void> {
+  if (!FIELD_BUS_PROTOCOLS.includes(candidate.protocol)) return;
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`device-bus:${candidate.gatewayId}`}))`;
+  const peers = await tx.device.findMany({
+    where: { gatewayId: candidate.gatewayId, isActive: true, protocol: candidate.protocol },
+    select: { id: true, code: true, protocol: true, protocolConfig: true },
+  });
+  const issues = busConflicts(candidate, peers);
+  if (issues.length > 0) {
+    throw new AppException(HttpStatus.CONFLICT, 'BUS_CONFLICT', 'These settings clash with other devices on the same gateway', issues);
+  }
 }
 
 const deviceInclude = {
@@ -106,8 +130,10 @@ export class DevicesService {
   async create(input: CreateDeviceInput, actor: AuthenticatedUser, meta: RequestMeta): Promise<DeviceDto> {
     const gateway = await this.prisma.gateway.findUnique({ where: { id: input.gatewayId } });
     if (!gateway) throw Errors.validation('Gateway does not exist', [{ path: 'gatewayId', message: 'Unknown gateway' }]);
+    const protocolConfig = normalizeProtocolConfig(input.protocol, input.protocolConfig);
     try {
       const device = await this.prisma.$transaction(async (tx) => {
+        await assertBusConsistent(tx, { gatewayId: gateway.id, protocol: input.protocol, config: protocolConfig });
         const created = await tx.device.create({
           data: {
             gatewayId: gateway.id,
@@ -120,7 +146,7 @@ export class DevicesService {
             manufacturer: input.manufacturer,
             model: input.model,
             serialNumber: input.serialNumber,
-            protocolConfig: normalizeProtocolConfig(input.protocol, input.protocolConfig),
+            protocolConfig,
             offlineTimeoutSeconds: input.offlineTimeoutSeconds,
           },
           include: deviceInclude,
@@ -151,12 +177,28 @@ export class DevicesService {
     const before = await this.prisma.device.findUnique({ where: { id } });
     if (!before) throw Errors.notFound('Device');
     const data = { ...input };
-    if (input.protocol !== undefined || input.protocolConfig !== undefined) {
+    const protocol = input.protocol ?? before.protocol;
+    const settingsChanged = input.protocol !== undefined || input.protocolConfig !== undefined;
+    if (settingsChanged) {
       // Settings are validated against the resulting protocol, so changing the protocol requires matching settings.
-      const protocol = input.protocol ?? before.protocol;
       data.protocolConfig = normalizeProtocolConfig(protocol, input.protocolConfig ?? primitiveRecord(before.protocolConfig));
     }
     await this.prisma.$transaction(async (tx) => {
+      if (!sameSourceFamily(before.protocol, protocol)) {
+        // Tag sources are protocol-specific (registers vs nodes); they must be cleared deliberately, not reinterpreted.
+        const mapped = await tx.tag.count({ where: { deviceId: id, source: { not: Prisma.DbNull } } });
+        if (mapped > 0) {
+          throw new AppException(
+            HttpStatus.CONFLICT,
+            'TAGS_MAPPED',
+            `${mapped} tag${mapped === 1 ? ' is' : 's are'} mapped for ${before.protocol}; clear their sources before switching to ${protocol}`,
+            { count: mapped },
+          );
+        }
+      }
+      if (settingsChanged && before.isActive && data.protocolConfig) {
+        await assertBusConsistent(tx, { id, gatewayId: before.gatewayId, protocol, config: data.protocolConfig });
+      }
       await tx.device.update({ where: { id }, data });
       await this.audit.record(
         { action: 'DEVICE_UPDATED', entityType: 'DEVICE', entityId: id, plantId: before.plantId, actorId: actor.id, meta, details: diffFields(before, input) },
@@ -172,6 +214,11 @@ export class DevicesService {
     if (!d) throw Errors.notFound('Device');
     if (d.isActive !== isActive) {
       await this.prisma.$transaction(async (tx) => {
+        if (isActive) {
+          // Reactivating puts the device back on its bus; it must not clash with devices added meanwhile.
+          const parsed = parseProtocolConfig(d.protocol, d.protocolConfig);
+          if (parsed.success) await assertBusConsistent(tx, { id, gatewayId: d.gatewayId, protocol: d.protocol, config: parsed.data });
+        }
         await tx.device.update({ where: { id }, data: { isActive } });
         await this.audit.record(
           { action: isActive ? 'DEVICE_ACTIVATED' : 'DEVICE_DEACTIVATED', entityType: 'DEVICE', entityId: id, plantId: d.plantId, actorId: actor.id, meta },

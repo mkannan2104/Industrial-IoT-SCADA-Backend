@@ -5,6 +5,8 @@ export * from './users.js';
 export * from './plants.js';
 export * from './gateways.js';
 export * from './protocols.js';
+export * from './tag-sources.js';
+export * from './gateway-config.js';
 export * from './devices.js';
 export * from './diagnostics.js';
 export * from './tags.js';

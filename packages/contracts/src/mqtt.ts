@@ -10,6 +10,7 @@ import { DATA_QUALITIES } from './enums.js';
  *   industrix/v1/{plantCode}/{gatewayCode}/{deviceCode}/telemetry device readings (QoS 1)
  *   industrix/v1/{plantCode}/{gatewayCode}/diagnostics/request    platform → gateway connection-test request (QoS 1)
  *   industrix/v1/{plantCode}/{gatewayCode}/diagnostics/response   gateway → platform test progress/result (QoS 1)
+ *   industrix/v1/{plantCode}/{gatewayCode}/config                 platform → gateway configuration notice (QoS 1, retained)
  */
 export const MQTT_TOPIC_ROOT = 'industrix/v1';
 
@@ -28,6 +29,7 @@ export const topics = {
     `${MQTT_TOPIC_ROOT}/${plantCode}/${gatewayCode}/${deviceCode}/telemetry`,
   diagnosticsRequest: (plantCode: string, gatewayCode: string) => `${MQTT_TOPIC_ROOT}/${plantCode}/${gatewayCode}/diagnostics/request`,
   diagnosticsResponse: (plantCode: string, gatewayCode: string) => `${MQTT_TOPIC_ROOT}/${plantCode}/${gatewayCode}/diagnostics/response`,
+  config: (plantCode: string, gatewayCode: string) => `${MQTT_TOPIC_ROOT}/${plantCode}/${gatewayCode}/config`,
 };
 
 export type ParsedTopic =

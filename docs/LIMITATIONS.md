@@ -30,11 +30,15 @@ test section of the [README](../README.md)). The points below are deliberate sco
 * Alarm/warning limits are visual only: no alarm acknowledgment, shelving, notification (e-mail/SMS) or alarm
   history (ISA-18.2 alarm management is out of scope).
 * No remote actuation or write-back to equipment, by design ([SECURITY.md](../SECURITY.md)).
-* Connection tests are executed by the gateway. The bundled simulator is demo tooling: with `--field real` it tests
-  Modbus TCP fully and OPC UA up to the Hello/Acknowledge handshake (security, session and read are reported as not
-  verified), and it cannot drive an RS-485 line (it only checks that the serial device exists). With the default
-  `--field simulated` every result is labelled "Simulated". A production gateway runtime must implement the
-  RS-485/OPC UA stages of the contract in [MQTT.md](MQTT.md#connection-tests-diagnostics).
+* Connection tests are executed by the gateway. No gateway runtime is bundled: the gateway software must implement
+  the RS-485/OPC UA stages of the contract in [MQTT.md](MQTT.md#connection-tests-diagnostics).
+* Tag sources describe single values (one register, register pair, bit or node). Block reads, arrays, strings,
+  64-bit and BCD formats, Modbus write/command registers and OPC UA subscriptions or method calls are not modelled;
+  the platform stores the mapping and hands it to the gateway, it does not poll devices itself.
+* RS-485 consistency is checked by serial port path as entered; aliases of one adapter (`/dev/ttyUSB0` and
+  `/dev/serial/by-id/…`) cannot be recognised, and devices of different gateways are never compared.
+* Gateway configuration notices are retained per gateway and re-published after a restart; a gateway that cannot
+  reach the HTTP API cannot download a new configuration even though it sees the notice.
 * Connection-test deadlines are enforced by a timer plus a 5-second sweep per backend instance; with several
   instances each one sweeps (the state change is conditional, so a test is finished only once).
 * Gateways are provisioned manually through the API/console; there is no zero-touch enrolment or certificate

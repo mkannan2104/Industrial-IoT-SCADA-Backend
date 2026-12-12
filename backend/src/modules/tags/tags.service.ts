@@ -1,19 +1,20 @@
 import { Injectable } from '@nestjs/common';
-import { staleAfterMs, validateTagLimits } from '@industrix/contracts';
-import type { CreateTagInput, ListTagsQuery, Paginated, TagDto, UpdateTagInput } from '@industrix/contracts';
+import { parseTagSource, staleAfterMs, tagSourceRequired, validateTagLimits } from '@industrix/contracts';
+import type { CreateTagInput, DeviceProtocol, ListTagsQuery, Paginated, TagDataType, TagDto, TagSource, UpdateTagInput } from '@industrix/contracts';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
 import { isUniqueViolation } from '../../common/prisma/prisma-errors.js';
 import { Errors } from '../../common/http/app-exception.js';
 import { pageArgs, paginated } from '../../common/http/pagination.js';
 import type { RequestMeta } from '../../common/http/request-context.js';
 import { DomainEventBus } from '../../common/events/domain-events.js';
-import type { Prisma } from '../../generated/prisma/client.js';
+import { Prisma } from '../../generated/prisma/client.js';
+import { primitiveRecord } from '../../common/utils/json.js';
 import { AuditService, diffFields } from '../audit/audit.service.js';
 import { PlantAccessService } from '../access/plant-access.service.js';
 import type { AuthenticatedUser } from '../auth/authenticated-user.js';
 
 const tagInclude = {
-  device: { select: { id: true, code: true, name: true, gateway: { select: { id: true, code: true } } } },
+  device: { select: { id: true, code: true, name: true, protocol: true, gateway: { select: { id: true, code: true } } } },
   plant: { select: { id: true, code: true, name: true } },
 } satisfies Prisma.TagInclude;
 
@@ -35,15 +36,41 @@ export function toTagDto(t: TagRow): TagDto {
     warnLow: t.warnLow,
     warnHigh: t.warnHigh,
     alarmHigh: t.alarmHigh,
+    source: t.source === null ? null : primitiveRecord(t.source),
     isActive: t.isActive,
     staleAfterMs: staleAfterMs(t.pollingIntervalMs),
-    device: { id: t.device.id, code: t.device.code, name: t.device.name },
+    device: { id: t.device.id, code: t.device.code, name: t.device.name, protocol: t.device.protocol },
     gateway: t.device.gateway,
     plant: t.plant,
     createdAt: t.createdAt.toISOString(),
     updatedAt: t.updatedAt.toISOString(),
   };
 }
+
+const PROTOCOL_LABELS: Record<DeviceProtocol, string> = { MODBUS_TCP: 'Modbus TCP', MODBUS_RTU: 'Modbus RTU', OPC_UA: 'OPC UA', MQTT: 'MQTT' };
+
+/**
+ * Validates a tag source against the device protocol and the tag data type and applies defaults.
+ * Throws 400 with `source.<field>` paths. Returns null when no source is given and none is required.
+ */
+export function normalizeTagSource(protocol: DeviceProtocol, dataType: TagDataType, source: unknown): TagSource | null {
+  if (source === undefined || source === null) {
+    if (!tagSourceRequired(protocol)) return null;
+    throw Errors.validation(`${PROTOCOL_LABELS[protocol]} tags need a source`, [
+      { path: 'source', message: `Enter where the value comes from on the ${PROTOCOL_LABELS[protocol]} device` },
+    ]);
+  }
+  const parsed = parseTagSource(protocol, dataType, source);
+  if (!parsed.success) {
+    throw Errors.validation(
+      'Invalid tag source',
+      parsed.issues.map((i) => ({ path: i.path ? `source.${i.path}` : 'source', message: i.message })),
+    );
+  }
+  return parsed.data;
+}
+
+const jsonSource = (s: TagSource | null) => (s === null ? Prisma.DbNull : s);
 
 @Injectable()
 export class TagsService {
@@ -81,10 +108,12 @@ export class TagsService {
   async create(input: CreateTagInput, actor: AuthenticatedUser, meta: RequestMeta): Promise<TagDto> {
     const device = await this.prisma.device.findUnique({ where: { id: input.deviceId } });
     if (!device) throw Errors.validation('Device does not exist', [{ path: 'deviceId', message: 'Unknown device' }]);
-    const { deviceId, ...config } = input;
+    const { deviceId, source: rawSource, ...rest } = input;
+    const source = normalizeTagSource(device.protocol, input.dataType, rawSource);
+    const config = { ...rest, source };
     try {
       const tag = await this.prisma.$transaction(async (tx) => {
-        const created = await tx.tag.create({ data: { ...config, deviceId, plantId: device.plantId }, include: tagInclude });
+        const created = await tx.tag.create({ data: { ...rest, source: jsonSource(source), deviceId, plantId: device.plantId }, include: tagInclude });
         await this.audit.record(
           {
             action: 'TAG_CREATED',
@@ -108,15 +137,19 @@ export class TagsService {
   }
 
   async update(id: string, input: UpdateTagInput, actor: AuthenticatedUser, meta: RequestMeta): Promise<TagDto> {
-    const before = await this.prisma.tag.findUnique({ where: { id }, include: { device: { select: { gatewayId: true } } } });
+    const before = await this.prisma.tag.findUnique({ where: { id }, include: { device: { select: { gatewayId: true, protocol: true } } } });
     if (!before) throw Errors.notFound('Tag');
-    const issues = validateTagLimits({ ...before, ...input });
+    const { source: rawSource, ...fields } = input;
+    const issues = validateTagLimits({ ...before, ...fields });
     if (issues.length > 0) throw Errors.validation('Invalid tag limits', issues.map((i) => ({ path: i.path, message: i.message })));
+    // null clears the mapping explicitly (e.g. before moving the device to another protocol family).
+    const source = rawSource === undefined ? undefined : rawSource === null ? null : normalizeTagSource(before.device.protocol, before.dataType, rawSource);
+    const changes = source === undefined ? fields : { ...fields, source };
 
     await this.prisma.$transaction(async (tx) => {
-      await tx.tag.update({ where: { id }, data: input });
+      await tx.tag.update({ where: { id }, data: source === undefined ? fields : { ...fields, source: jsonSource(source) } });
       await this.audit.record(
-        { action: 'TAG_UPDATED', entityType: 'TAG', entityId: id, plantId: before.plantId, actorId: actor.id, meta, details: diffFields(before, input) },
+        { action: 'TAG_UPDATED', entityType: 'TAG', entityId: id, plantId: before.plantId, actorId: actor.id, meta, details: diffFields(before, changes) },
         tx,
       );
     });

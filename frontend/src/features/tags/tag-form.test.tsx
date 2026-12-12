@@ -2,32 +2,11 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { TagDto } from '@industrix/contracts';
+import { tag as tagFixture } from '@/test/fixtures';
 import { jsonResponse, renderWithProviders } from '@/test/render';
 import { TagFormModal } from './tag-form';
 
-const tag: TagDto = {
-  id: '6f1f7a52-6a1e-4f0c-9a43-0b1b0f6a1c01',
-  key: 'voltage',
-  name: 'Voltage',
-  description: null,
-  dataType: 'FLOAT',
-  unit: 'V',
-  pollingIntervalMs: 1000,
-  decimals: 1,
-  rangeMin: 0,
-  rangeMax: 500,
-  alarmLow: null,
-  warnLow: null,
-  warnHigh: null,
-  alarmHigh: null,
-  isActive: true,
-  staleAfterMs: 15000,
-  device: { id: '2b0c1e7e-5f7c-4d3a-8f0e-7d5b1a2c3d4e', code: 'EM-01', name: 'Meter' },
-  gateway: { id: '3c1d2e8f-6a8d-4e4b-9f1f-8e6c2b3d4e5f', code: 'GW-01' },
-  plant: { id: '4d2e3f90-7b9e-4f5c-8a20-9f7d3c4e5f60', code: 'PLANT-A', name: 'Plant A' },
-  createdAt: '2026-12-01T00:00:00Z',
-  updatedAt: '2026-12-01T00:00:00Z',
-};
+const tag: TagDto = tagFixture();
 
 afterEach(() => vi.unstubAllGlobals());
 

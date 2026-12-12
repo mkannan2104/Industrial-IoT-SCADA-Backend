@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { codeSchema, descriptionSchema, nameSchema, paginationQuerySchema, queryBoolean } from './common.js';
-import { TAG_DATA_TYPES, type TagDataType } from './enums.js';
+import { TAG_DATA_TYPES, type DeviceProtocol, type TagDataType } from './enums.js';
+import { tagSourceTransportSchema, type TagSource } from './tag-sources.js';
 
 const finite = z.number().finite();
 
@@ -18,6 +19,8 @@ export const tagConfigShape = {
   warnLow: finite.optional(),
   warnHigh: finite.optional(),
   alarmHigh: finite.optional(),
+  /** Where the value comes from on the device; validated against the device protocol (see tag-sources.ts). */
+  source: tagSourceTransportSchema.optional(),
 };
 
 export interface TagLimits {
@@ -115,6 +118,8 @@ export const updateTagSchema = z
     warnLow: finite.nullable(),
     warnHigh: finite.nullable(),
     alarmHigh: finite.nullable(),
+    /** null clears the mapping (e.g. before switching the device to another protocol family). */
+    source: tagSourceTransportSchema.nullable(),
   })
   .partial()
   .refine((v) => Object.keys(v).length > 0, 'Provide at least one field');
@@ -147,10 +152,12 @@ export interface TagDto {
   warnLow: number | null;
   warnHigh: number | null;
   alarmHigh: number | null;
+  /** Validated source for the device protocol, defaults applied; null when not mapped. */
+  source: TagSource | null;
   isActive: boolean;
   /** A value older than this is shown as stale. */
   staleAfterMs: number;
-  device: { id: string; code: string; name: string };
+  device: { id: string; code: string; name: string; protocol: DeviceProtocol };
   gateway: { id: string; code: string };
   plant: { id: string; code: string; name: string };
   createdAt: string;

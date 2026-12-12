@@ -11,6 +11,7 @@ import { AccessModule } from './modules/access/access.module.js';
 import { AuditModule } from './modules/audit/audit.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
 import { ConnectionTestsModule } from './modules/connection-tests/connection-tests.module.js';
+import { GatewayConfigModule } from './modules/gateway-config/gateway-config.module.js';
 import { DashboardModule } from './modules/dashboard/dashboard.module.js';
 import { DeviceHealthModule } from './modules/device-health/device-health.module.js';
 import { DevicesModule } from './modules/devices/devices.module.js';
@@ -44,6 +45,7 @@ export class AppModule {
         TagsModule,
         DeviceHealthModule,
         ConnectionTestsModule,
+        GatewayConfigModule,
         TelemetryModule,
         MqttModule,
         DashboardModule,

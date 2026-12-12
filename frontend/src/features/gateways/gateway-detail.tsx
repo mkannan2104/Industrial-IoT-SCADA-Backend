@@ -25,6 +25,7 @@ import { LastSeen } from '../shared/last-seen';
 import { DevicesTable } from '../shared/resource-tables';
 import { useMutationToast } from '../shared/use-mutation-toast';
 import { CredentialsDialog } from './credentials-dialog';
+import { GatewayConfigCard } from './gateway-config-card';
 import { GatewayFormModal } from './gateway-form';
 
 export function GatewayDetail({ id }: { id: string }) {
@@ -91,6 +92,7 @@ export function GatewayDetail({ id }: { id: string }) {
             />
           </Card>
         </div>
+        <GatewayConfigCard gatewayId={g.id} />
         <Card bodyClassName="p-0">
           <Tabs
             tabs={[

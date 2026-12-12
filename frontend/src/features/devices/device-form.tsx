@@ -17,6 +17,7 @@ import { useCan } from '@/hooks/use-session';
 import { api } from '@/lib/api';
 import { qk } from '@/lib/query-keys';
 import { ConnectionTestDialog } from '../diagnostics/connection-test-dialog';
+import { TestTargetPicker, useTestTarget } from '../diagnostics/test-target';
 import { useConnectionTestRunner } from '../diagnostics/use-connection-test';
 import { dropBlanks, numberInput } from '../shared/form-values';
 import { DEVICE_TYPE_LABELS, PROTOCOL_LABELS, optionsOf } from '../shared/labels';
@@ -104,6 +105,7 @@ export function DeviceFormModal({ open, onOpenChange, device, defaultGatewayId }
   const gateways = useGatewayOptions(plantId || undefined, open && !editing);
   const [alert, setAlert] = useFormAlert();
   const [testOpen, setTestOpen] = useState(false);
+  const [testTargetLabel, setTestTargetLabel] = useState<string | undefined>(undefined);
   const runner = useConnectionTestRunner();
   const values = useMemo<Values>(
     () => ({
@@ -125,6 +127,8 @@ export function DeviceFormModal({ open, onOpenChange, device, defaultGatewayId }
   const protocol = (useWatch({ control: form.control, name: 'protocol' }) ?? 'MODBUS_TCP') as DeviceProtocol;
   const gatewayId = useWatch({ control: form.control, name: 'gatewayId' });
   const draft = (useWatch({ control: form.control, name: `settings.${protocol}` }) ?? {}) as ProtocolDraft;
+  // Unsaved settings: the test reads the protocol default or a custom register/node (tags belong to a saved device).
+  const testTarget = useTestTarget(protocol, null);
   const m = useMutationToast({
     mutationFn: async (v: Output) => {
       if (!editing) return api.post<DeviceDto>('/devices', dropBlanks(v));
@@ -185,7 +189,11 @@ export function DeviceFormModal({ open, onOpenChange, device, defaultGatewayId }
   const testConfig: ProtocolConfig = localConfig.success ? localConfig.data : {};
   const startTest = () => {
     if (!testGatewayId || !localConfig.success) return;
-    runner.run({ gatewayId: testGatewayId, protocol, protocolConfig: localConfig.data });
+    const built = testTarget.build();
+    if (!built) return;
+    const request = { gatewayId: testGatewayId, protocol, protocolConfig: localConfig.data };
+    runner.run(built.target ? { ...request, target: built.target } : request);
+    setTestTargetLabel(built.label);
     setTestOpen(true);
   };
 
@@ -236,22 +244,23 @@ export function DeviceFormModal({ open, onOpenChange, device, defaultGatewayId }
         </FormField>
 
         <section aria-labelledby="dev-pc-title" className="flex flex-col gap-3 rounded-md border border-border bg-surface-muted p-4 sm:col-span-2">
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-            <div className="min-w-0">
-              <h3 id="dev-pc-title" className="text-base font-medium text-text">{PROTOCOL_LABELS[protocol]} settings</h3>
-              <p className="mt-0.5 text-sm text-text-subtle">{PROTOCOL_HELP[protocol]}</p>
-            </div>
-            {canTest && testable && (
+          <div className="min-w-0">
+            <h3 id="dev-pc-title" className="text-base font-medium text-text">{PROTOCOL_LABELS[protocol]} settings</h3>
+            <p className="mt-0.5 text-sm text-text-subtle">{PROTOCOL_HELP[protocol]}</p>
+          </div>
+          <FormAlert message={rootConfigError} />
+          <ProtocolSettingsFields protocol={protocol} draft={draft} register={register} errors={settingsErrors} onSecurityModeChange={onSecurityModeChange} />
+          {canTest && testable && (
+            <div className="flex flex-col gap-2 border-t border-border pt-3 sm:flex-row sm:items-start sm:justify-between">
+              <TestTargetPicker state={testTarget} idPrefix="dev-test" />
               <div className="flex shrink-0 flex-col items-start gap-1 sm:items-end">
                 <Button size="sm" icon={<PlugZap className="size-3.5" />} disabled={!testReady} onClick={startTest}>Test connection</Button>
                 {!testReady && (
                   <span className="text-xs text-text-subtle">{testGatewayId ? 'Complete the settings to test' : 'Select a gateway to test'}</span>
                 )}
               </div>
-            )}
-          </div>
-          <FormAlert message={rootConfigError} />
-          <ProtocolSettingsFields protocol={protocol} draft={draft} register={register} errors={settingsErrors} onSecurityModeChange={onSecurityModeChange} />
+            </div>
+          )}
         </section>
 
         <FormField label="Manufacturer" htmlFor="dev-mfr" error={errors.manufacturer?.message}>
@@ -275,7 +284,7 @@ export function DeviceFormModal({ open, onOpenChange, device, defaultGatewayId }
           open={testOpen}
           onOpenChange={setTestOpen}
           runner={runner}
-          context={{ gateway: gatewayLabel, protocol, config: testConfig, device: null }}
+          context={{ gateway: gatewayLabel, protocol, config: testConfig, device: null, target: testTargetLabel }}
         />
       )}
     </Modal>

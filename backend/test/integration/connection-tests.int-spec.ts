@@ -73,8 +73,10 @@ describe('Connection tests through Mosquitto', () => {
       device: 'EM-1',
       protocol: 'MODBUS_TCP',
       config: { host: '10.20.0.15', port: 502, unitId: 1 },
-      probe: { modbus: { functionCode: 3, address: 0, quantity: 1 } },
+      // Default target: the first active mapped tag by key.
+      probe: { modbus: { functionCode: 3, address: 1, quantity: 1, format: 'uint16', scale: 0.01 }, tag: { key: 'current', unit: 'A' } },
     });
+    expect(test.target).toBe('Tag current · Holding register 1 · uint16 · × 0.01');
 
     // Only one conversation per gateway (a serial bus carries one at a time).
     expect((await start({ deviceId: topo.device.id }).expect(409)).body.error.code).toBe('TEST_IN_PROGRESS');
@@ -137,6 +139,26 @@ describe('Connection tests through Mosquitto', () => {
       ['serial.open', 'passed'],
       ['rs485.request', 'failed'],
     ]);
+  });
+
+  it('reads the chosen tag, register or node, and rejects targets that do not fit', async () => {
+    const tags = (await t.http().get(`/api/v1/tags?deviceId=${topo.device.id}&pageSize=50`).set(auth()).expect(200)).body.data;
+    const power = tags.find((x: { key: string }) => x.key === 'power');
+    const res = await start({ deviceId: topo.device.id, target: { tagId: power.id } }).expect(202);
+    expect(res.body.data.target).toBe('Tag power · Holding register 2 · float32');
+    const request = await nextRequest(res.body.data.id);
+    expect(request.probe.modbus).toMatchObject({ functionCode: 3, address: 2, quantity: 2, format: 'float32', wordOrder: 'big' });
+    await publish(gw, responseTopic(), { type: 'result', requestId: res.body.data.id, ts: ts(), ok: true, summary: 'power = 4.2 kW' });
+    await waitFor(async () => (await get(res.body.data.id)).status === 'SUCCEEDED');
+
+    const custom = await start({ gatewayId: topo.gateway.gateway.id, protocol: 'MODBUS_TCP', protocolConfig: { host: '10.20.0.99' }, target: { registerType: 'input', address: 30 } }).expect(202);
+    expect(custom.body.data.target).toBe('Input register 30');
+    expect((await nextRequest(custom.body.data.id)).probe.modbus).toMatchObject({ functionCode: 4, address: 30, quantity: 1 });
+    await publish(gw, responseTopic(), { type: 'result', requestId: custom.body.data.id, ts: ts(), ok: true, summary: 'ok' });
+    await waitFor(async () => (await get(custom.body.data.id)).status === 'SUCCEEDED');
+
+    const wrong = await start({ deviceId: topo.device.id, target: { nodeId: 'ns=2;s=X' } }).expect(400);
+    expect(wrong.body.error.details).toEqual([expect.objectContaining({ path: 'target.nodeId' })]);
   });
 
   it('rejects invalid settings before anything is sent', async () => {

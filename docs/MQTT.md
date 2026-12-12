@@ -13,7 +13,7 @@ never sends commands to gateways or field devices (monitoring only, see [SECURIT
 | Username | the gateway **code**, e.g. `GW-001` |
 | Password | issued once when the gateway is registered or its credentials are rotated (`POST /api/v1/gateways`, `POST /api/v1/gateways/:id/rotate-credentials`). Only a SHA-256 hash is stored by the platform; Mosquitto keeps its own PBKDF2 hash. |
 | Client ID | free, but must be unique per connection (`{gatewayCode}-…` recommended) |
-| ACL | role `industrix-gateway-{code}`: publish to `industrix/v1/{plantCode}/{gatewayCode}/#` **except** its own `diagnostics/request` topic; subscribe **only** to `industrix/v1/{plantCode}/{gatewayCode}/diagnostics/request`. Everything else is denied by the broker. Roles created before connection tests existed get the missing ACLs the first time a test is started. |
+| ACL | role `industrix-gateway-{code}`: publish to `industrix/v1/{plantCode}/{gatewayCode}/#` **except** its own `diagnostics/request` and `config` topics; subscribe **only** to those two (`industrix/v1/{plantCode}/{gatewayCode}/diagnostics/request` and `…/config`). Everything else is denied by the broker. Roles created before connection tests existed get the missing ACLs the first time a test is started. |
 | Deactivation / rotation | Deactivating a gateway disables its broker client; rotating its credentials replaces the password. Both disconnect an open session immediately, and the old password is refused from then on. |
 | Limits | max packet 128 KiB (broker), max payload 64 KiB (platform), max 500 readings per message |
 
@@ -28,6 +28,7 @@ never sends commands to gateways or field devices (monitoring only, see [SECURIT
 | `industrix/v1/{plant}/{gateway}/status` | 1 | **yes** | `online` on connect; `offline` as Last Will and on graceful shutdown |
 | `industrix/v1/{plant}/{gateway}/diagnostics/request` | 1 | no | **Platform → gateway**: connection-test request (the gateway subscribes) |
 | `industrix/v1/{plant}/{gateway}/diagnostics/response` | 1 | no | Gateway → platform: connection-test progress and result |
+| `industrix/v1/{plant}/{gateway}/config` | 1 | **yes** | **Platform → gateway**: configuration notice `{ version, changedAt }` (the gateway subscribes) |
 
 The platform subscribes to `industrix/v1/+/+/+/telemetry`, `industrix/v1/+/+/heartbeat`,
 `industrix/v1/+/+/status` and `industrix/v1/+/+/diagnostics/response` with QoS 1. Any other topic under the root is rejected as `INVALID_TOPIC`.
@@ -86,6 +87,36 @@ the timeout. A **retained** `online` is ignored, because it may be arbitrarily o
 as activity. An `offline` status (live or retained) takes an `ONLINE` gateway offline; the next telemetry or heartbeat
 brings it back.
 
+### Tag sources
+
+A tag's `source` tells the gateway where to read its value on the device. It is validated against the device
+protocol and the tag's data type (the same rules run in the console and the API, so both give identical messages):
+
+| Protocol | Source fields |
+|---|---|
+| `MODBUS_TCP`, `MODBUS_RTU` | `registerType` (`holding` FC03, `input` FC04, `coil` FC01, `discrete` FC02), `address` 0–65535 (**0-based protocol address**: the "40001" convention is address 0), `format` (`int16`, `uint16`, `int32`, `uint32`, `float32`, `bool`; default `bool` for coils/discrete inputs, `uint16` otherwise), `wordOrder` (`big`: high word first, `little`: low word first; 32-bit values only), `bit` 0–15 (bool read from a register), `scale` (default 1, not 0) and `offset` (default 0): `value = raw × scale + offset` |
+| `OPC_UA` | `nodeId`, e.g. `ns=2;s=Line1.Temperature` or `ns=3;i=1001` |
+| `MQTT` | optional `field`: dot path in the device's own payload (the tag key when absent) |
+
+Rules: boolean tags need a coil, a discrete input or a register `bit` (format `bool`); float32 needs a float tag;
+fractional scale/offset needs a float tag; a 32-bit value must fit before register 65535.
+
+### Gateway configuration
+
+A gateway learns what to poll in two steps: it subscribes to its retained config notice, and when the notice's
+`version` differs from the configuration it runs, it downloads `GET /api/v1/gateway-config` with its own credentials
+(HTTP Basic: gateway code and secret).
+
+```json
+{ "version": "9c1f…64 hex chars", "changedAt": "2026-12-12T09:00:00.000Z" }
+```
+
+`version` is a hash of the content, so it changes only when something the gateway uses changes (devices, protocol
+settings, tags, sources, polling intervals; only **active** devices and tags are included). The platform publishes
+the notice (retained, QoS 1) about 0.5 s after a change, once per gateway for bursts of changes, and re-checks all
+gateways every 5 minutes and after a restart. A device whose settings are incomplete has `protocolConfig: null`, and
+a tag without a source has `source: null`; a gateway must skip those and may report them.
+
 ### Connection tests (diagnostics)
 
 A connection test checks, **from the gateway**, that a device is reachable with its configured settings — the
@@ -105,7 +136,10 @@ Request (platform → gateway):
 }
 ```
 
-`device` is absent when an administrator tests settings before saving the device. `config` is the validated
+`device` is absent when an administrator tests settings before saving the device. `probe.modbus` supports
+function codes 1–4; when the test reads a tag, `probe.tag` (`key`, `name`, `unit`) and the decoding settings
+(`format`, `wordOrder`, `bit`, `scale`, `offset`) are included, and the gateway should report the engineering value
+in the step detail and summary (`voltage = 231.2 V (raw 2312)`), plus numeric `metrics.value`. `config` is the validated
 `protocolConfig` with defaults applied:
 
 | Protocol | Settings |

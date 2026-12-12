@@ -9,6 +9,5 @@
 **/coverage
 **/*.tsbuildinfo
 backend/src/generated
-simulator/.demo
 .claude
 .vscode

@@ -104,7 +104,7 @@ describe('access control and validation (e2e)', () => {
         .http()
         .post('/api/v1/tags')
         .set(bearer(admin))
-        .send({ deviceId: a.device.id, key: 'voltage', name: 'Dup', dataType: 'FLOAT', pollingIntervalMs: 1000 })
+        .send({ deviceId: a.device.id, key: 'voltage', name: 'Dup', dataType: 'FLOAT', pollingIntervalMs: 1000, source: { registerType: 'holding', address: 9 } })
         .expect(409);
     });
 

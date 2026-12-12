@@ -20,6 +20,6 @@ import { TelemetryRepository } from './telemetry.repository.js';
     IngestionStatsService,
     GatewayAuthGuard,
   ],
-  exports: [TelemetryIngestionService, IngestionStatsService],
+  exports: [TelemetryIngestionService, IngestionStatsService, IngestionRegistryService, GatewayAuthGuard],
 })
 export class TelemetryModule {}

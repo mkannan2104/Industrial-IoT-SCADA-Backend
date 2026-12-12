@@ -43,6 +43,7 @@ export function ConnectionTestHistory({ deviceId, onOpen }: { deviceId: string; 
       columns={[
         { key: 'status', header: 'Result', cell: (t) => <StatusBadge kind="diagnostic" value={t.status} /> },
         { key: 'at', header: 'Requested', cell: (t) => <span className="tabular whitespace-nowrap">{formatDateTime(t.requestedAt)}</span> },
+        { key: 'target', header: 'Reads', className: 'max-w-64 truncate', cell: (t) => <span title={t.target} className="font-mono text-sm">{t.target}</span> },
         { key: 'by', header: 'By', cell: (t) => t.requestedBy?.fullName ?? '—' },
         {
           key: 'duration',

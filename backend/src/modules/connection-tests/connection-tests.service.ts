@@ -4,10 +4,11 @@ import { z } from 'zod';
 import {
   DIAGNOSTIC_STEP_STATUSES,
   FINAL_DIAGNOSTIC_STATUSES,
-  diagnosticProbeSchema,
   topics,
   type ConnectionTestDto,
+  type ConnectionTestTarget,
   type DeviceProtocol,
+  type DiagnosticProbe,
   type DiagnosticEvent,
   type DiagnosticRequest,
   type DiagnosticStepDto,
@@ -22,12 +23,13 @@ import type { RequestMeta } from '../../common/http/request-context.js';
 import { DomainEventBus } from '../../common/events/domain-events.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
 import { primitiveRecord } from '../../common/utils/json.js';
-import type { Prisma } from '../../generated/prisma/client.js';
+import { Prisma } from '../../generated/prisma/client.js';
 import { AuditService } from '../audit/audit.service.js';
 import { PlantAccessService } from '../access/plant-access.service.js';
 import type { AuthenticatedUser } from '../auth/authenticated-user.js';
 import { BrokerProvisioningService } from '../broker/broker-provisioning.service.js';
 import { normalizeProtocolConfig } from '../devices/devices.service.js';
+import { describeProbe, probeForTag, probeForTarget, storedProbe } from './probe.js';
 import { MessageRejectedError } from '../telemetry/ingestion-errors.js';
 
 const ACTIVE = ['PENDING', 'RUNNING'] as const;
@@ -104,7 +106,8 @@ export class ConnectionTestsService implements OnModuleInit, OnModuleDestroy {
       );
     }
     // Before anything is recorded: older gateway roles may need the request subscription.
-    await this.broker.ensureDiagnosticsAccess(gateway.plant.code, gateway.code);
+    await this.broker.ensureGatewayAccess(gateway.plant.code, gateway.code);
+    const probe = target.probe;
     await this.expireOverdue();
 
     const now = new Date();
@@ -127,6 +130,7 @@ export class ConnectionTestsService implements OnModuleInit, OnModuleDestroy {
           deviceId: target.device?.id ?? null,
           protocol: target.protocol,
           config: target.config,
+          probe,
           requestedById: actor.id,
           requestedAt: now,
           expiresAt,
@@ -140,7 +144,7 @@ export class ConnectionTestsService implements OnModuleInit, OnModuleDestroy {
           plantId: gateway.plantId,
           actorId: actor.id,
           meta,
-          details: { testId: id, gatewayCode: gateway.code, deviceCode: target.device?.code ?? null, protocol: target.protocol },
+          details: { testId: id, gatewayCode: gateway.code, deviceCode: target.device?.code ?? null, protocol: target.protocol, reads: describeProbe(target.protocol, probe) },
         },
         tx,
       );
@@ -153,7 +157,7 @@ export class ConnectionTestsService implements OnModuleInit, OnModuleDestroy {
       ...(target.device ? { device: target.device.code } : {}),
       protocol: target.protocol,
       config: target.config,
-      probe: diagnosticProbeSchema.parse({}),
+      probe,
     };
     try {
       await this.broker.publish(topics.diagnosticsRequest(gateway.plant.code, gateway.code), request);
@@ -282,13 +286,45 @@ export class ConnectionTestsService implements OnModuleInit, OnModuleDestroy {
         }
         throw err;
       }
-      return { gateway: device.gateway, device: { id: device.id, code: device.code }, protocol: device.protocol, config };
+      return {
+        gateway: device.gateway,
+        device: { id: device.id, code: device.code },
+        protocol: device.protocol,
+        config,
+        probe: await this.deviceProbe(device.id, device.protocol, input.target),
+      };
+    }
+    if (input.target && 'tagId' in input.target) {
+      throw Errors.validation('Tags belong to saved devices', [{ path: 'target.tagId', message: 'Save the device first, or read a register/node' }]);
     }
     const gateway = await this.prisma.gateway.findFirst({ where: { id: input.gatewayId, plantId: this.access.scope(actor) }, select: gatewaySelect });
     if (!gateway) throw Errors.notFound('Gateway');
     this.assertGatewayUsable(gateway);
     const protocol: DeviceProtocol = input.protocol;
-    return { gateway, device: null, protocol, config: normalizeProtocolConfig(protocol, input.protocolConfig) };
+    return { gateway, device: null, protocol, config: normalizeProtocolConfig(protocol, input.protocolConfig), probe: probeForTarget(protocol, input.target) };
+  }
+
+  /**
+   * What a saved device's test reads: the chosen tag, register or node; by default the first active mapped tag
+   * (by key), else the protocol default (holding register 0 / ServerStatus.State).
+   */
+  private async deviceProbe(deviceId: string, protocol: DeviceProtocol, target: ConnectionTestTarget | undefined): Promise<DiagnosticProbe> {
+    const select = { id: true, key: true, name: true, unit: true, dataType: true, source: true, isActive: true } as const;
+    if (target && 'tagId' in target) {
+      const tag = await this.prisma.tag.findFirst({ where: { id: target.tagId, deviceId }, select });
+      if (!tag) throw Errors.validation('Unknown tag', [{ path: 'target.tagId', message: 'Select a tag of this device' }]);
+      if (!tag.isActive) throw Errors.validation('Tag is deactivated', [{ path: 'target.tagId', message: 'Activate the tag first' }]);
+      const probe = probeForTag(protocol, tag);
+      if (!probe) throw Errors.validation('Tag is not mapped', [{ path: 'target.tagId', message: `Tag ${tag.key} has no source for ${protocol}; map it first` }]);
+      return probe;
+    }
+    if (target || protocol === 'MQTT') return probeForTarget(protocol, target);
+    const tags = await this.prisma.tag.findMany({ where: { deviceId, isActive: true, source: { not: Prisma.DbNull } }, select, orderBy: { key: 'asc' } });
+    for (const tag of tags) {
+      const probe = probeForTag(protocol, tag);
+      if (probe) return probe;
+    }
+    return probeForTarget(protocol, undefined);
   }
 
   private assertGatewayUsable(gw: { code: string; isActive: boolean; plant: { isActive: boolean } }): void {
@@ -359,6 +395,7 @@ export class ConnectionTestsService implements OnModuleInit, OnModuleDestroy {
       device: row.device ? { id: row.device.id, code: row.device.code } : null,
       protocol: row.protocol,
       config: primitiveRecord(row.config),
+      target: describeProbe(row.protocol, storedProbe(row.probe)),
       status: row.status,
       steps: this.steps(row),
       summary: row.summary,

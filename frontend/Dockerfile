@@ -16,7 +16,6 @@ ENV NEXT_TELEMETRY_DISABLED=1 \
 COPY package.json package-lock.json tsconfig.base.json ./
 COPY packages/contracts/package.json packages/contracts/
 COPY backend/package.json backend/
-COPY simulator/package.json simulator/
 COPY frontend/package.json frontend/
 # The contracts package compiles itself in its `prepare` script, so its sources must be present.
 COPY packages/contracts/ packages/contracts/

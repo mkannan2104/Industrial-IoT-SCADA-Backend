@@ -6,7 +6,8 @@ import { ApiError, errorMessage } from '@/lib/api-error';
 
 /**
  * Maps an API error onto a react-hook-form instance: field issues (`details[].path`) become field errors,
- * anything else becomes a form-level message. Returns the form-level message (or null).
+ * whatever the status (400 validation issues as well as 409 conflicts such as BUS_CONFLICT, which point at the
+ * conflicting setting), anything else becomes a form-level message. Returns the form-level message (or null).
  * `mapPath` can route nested issue paths (e.g. `protocolConfig.baudRate`) to a form field; it runs first and
  * returns null to fall back to matching the first path segment against `knownFields`.
  */

@@ -25,6 +25,8 @@ export interface ConnectionTestContext {
   config: ProtocolConfig;
   /** Device code; null when testing unsaved settings. */
   device: string | null;
+  /** What the test reads, as selected, until the run reports its own description. */
+  target?: string;
 }
 
 type Tone = 'neutral' | 'success' | 'danger' | 'warn';
@@ -259,16 +261,25 @@ function RunContext({ test, context }: { test: ConnectionTestDto | undefined; co
   const protocol = test?.protocol ?? context.protocol;
   const config = test?.config ?? context.config;
   const device = test ? (test.device?.code ?? null) : context.device;
+  const target = test?.target ?? context.target;
   return (
-    <DescriptionList
-      columns={2}
-      items={[
-        { label: 'Gateway', value: <span className="font-mono">{test?.gateway.code ?? context.gateway}</span> },
-        { label: 'Device', value: device ? <span className="font-mono">{device}</span> : 'Unsaved settings' },
-        { label: 'Protocol', value: PROTOCOL_LABELS[protocol] },
-        { label: 'Settings', value: <span className="font-mono text-sm">{describeProtocolConfig(protocol, config)}</span> },
-      ]}
-    />
+    <div className="flex flex-col gap-3">
+      <DescriptionList
+        columns={2}
+        items={[
+          { label: 'Gateway', value: <span className="font-mono">{test?.gateway.code ?? context.gateway}</span> },
+          { label: 'Device', value: device ? <span className="font-mono">{device}</span> : 'Unsaved settings' },
+          { label: 'Protocol', value: PROTOCOL_LABELS[protocol] },
+          { label: 'Settings', value: <span className="font-mono text-sm">{describeProtocolConfig(protocol, config)}</span> },
+        ]}
+      />
+      {target && (
+        <p className="break-words text-base text-text">
+          <span className="text-sm text-text-subtle">Reads: </span>
+          <span className="font-mono text-sm">{target}</span>
+        </p>
+      )}
+    </div>
   );
 }
 

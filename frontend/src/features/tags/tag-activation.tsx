@@ -15,7 +15,7 @@ export function TagActivationMenu({ tag }: { tag: TagDto }) {
   const verb = tag.isActive ? 'Deactivate' : 'Activate';
   const m = useMutationToast({
     mutationFn: () => api.post(`/tags/${tag.id}/${tag.isActive ? 'deactivate' : 'activate'}`),
-    invalidate: [qk.tags.root, qk.devices.root, ['telemetry']],
+    invalidate: [qk.tags.root, qk.devices.root, qk.gateways.root, ['telemetry']],
     success: `Tag ${tag.key} ${tag.isActive ? 'deactivated' : 'activated'}`,
     errorTitle: `Could not ${verb.toLowerCase()} ${tag.key}`,
   });

@@ -31,23 +31,24 @@ data in TimescaleDB and shows it live in a web console with role-based plant acc
   (endpoint URL, security mode/policy, authentication). "Test connection" asks the **gateway** to run a read-only
   test (serial port → RS-485 exchange with CRC check, or DNS → TCP → Modbus read, or OPC UA handshake → session → read)
   and streams each step live, ending with a result or a coded error with troubleshooting guidance.
-- **Gateway simulator.** Realistic energy-meter data, heartbeats and Last Will, a connection-test responder
-  (simulated field with fault injection, or real network tests), plus a demo provisioning script.
+- **Tag sources and gateway configuration.** Each tag says where its value comes from on the device (Modbus register
+  type, address, format, word order, bit, scale/offset; OPC UA node ID; optional MQTT field). The platform validates
+  sources per protocol, refuses inconsistent RS-485 lines (shared baud rate/parity/stop bits, unique slave IDs) and
+  duplicate Modbus TCP units, and serves each gateway its configuration (devices, settings, tags with sources) over
+  HTTP, announced by a retained MQTT notice whenever it changes. Connection tests can read a chosen tag, register or
+  node and report the decoded value.
 
 ## Quick start (Docker)
 
-Prerequisites: Docker with Compose v2, Node.js ≥ 24.11 and npm (for the demo tools).
+Prerequisites: Docker with Compose v2, Node.js ≥ 24.11 and npm (only for local development).
 
 ```bash
 cp .env.example .env
 # Replace every "change-me" value, e.g. with: openssl rand -base64 48
 # Keep POSTGRES_PASSWORD and the password inside DATABASE_URL identical.
 
-npm ci                                              # demo tooling and contracts on the host
 docker compose up -d --build                        # database, broker, backend (runs migrations), console
 docker compose exec backend node dist/cli/seed.js   # creates SEED_ADMIN_* / SEED_OPERATOR_* users
-npm run demo:setup                                  # Plant A/B, GW-001, energy meter + 4 tags, operator → Plant A
-npm run simulator                                   # publishes telemetry every second (Ctrl+C to stop)
 ```
 
 Then open:
@@ -59,20 +60,8 @@ Then open:
 
 All ports are bound to `127.0.0.1`.
 
-### Simulator options
-
-```bash
-npm run simulator -- --interval 500 --heartbeat 5000   # faster publishing
-npm run simulator -- --overvoltage                     # voltage drifts into warning/alarm limits
-npm run simulator -- --crash-after 30                  # drops the connection: broker publishes the Last Will
-npm run simulator -- --duration 60                     # graceful stop (publishes status offline) after 60 s
-npm run simulator -- --fault no-response               # connection tests: RS-485 slave never answers
-#   other faults: port-missing, port-busy, crc-error, wrong-slave, exception, refused, security-mismatch, auth-failed
-npm run simulator -- --field real                      # connection tests over the real network from this machine
-```
-
-`demo:setup` is idempotent. Re-running it rotates the gateway secret, because secrets cannot be read back, and
-writes the new secret to `simulator/.demo/gateway.json` (mode 600, git-ignored).
+Create plants, gateways, devices and tags in the console. Run your own edge gateway software with the gateway
+code and secret shown at creation (see [docs/MQTT.md](docs/MQTT.md)).
 
 ## Local development
 
@@ -89,14 +78,13 @@ npm run dev:frontend      # http://localhost:3000
 
 | Command | Does |
 |---|---|
-| `npm run lint` | oxlint (type-aware, warnings are errors) for contracts, backend and simulator; ESLint for the console |
+| `npm run lint` | oxlint (type-aware, warnings are errors) for contracts, and backend; ESLint for the console |
 | `npm run typecheck` | `tsc --noEmit` in every workspace |
-| `npm test` | Unit tests: contracts, backend, console and simulator |
+| `npm test` | Unit tests: contracts, backend and console |
 | `npm run infra:test:up` / `infra:test:down` | Disposable test database (port 55432) and broker (port 18883), stored in tmpfs |
 | `npm run test:integration` | Backend against the real test database and broker. Recreates the database and applies all migrations first. |
 | `npm run test:e2e` | Full HTTP + MQTT + Socket.IO scenarios against the running application |
 | `npm run build` | Builds every workspace. Needs the URL variables from `.env`. |
-| `npm run demo:setup`, `npm run simulator` | Demo tooling (see above) |
 
 Integration and e2e tests need `npm run infra:test:up` first. They run sequentially and use only the test containers.
 
@@ -111,9 +99,8 @@ Last full run, 2026-12-10, on macOS with Node 26:
 | Backend integration (real TimescaleDB + Mosquitto) | 23 passed |
 | Backend e2e | 39 passed |
 | Console unit | 49 passed |
-| Simulator unit | 7 passed |
 | Lint, typecheck, build in all workspaces | pass |
-| `docker compose up --build` | All 4 services healthy, containers run as non-root, demo end to end verified |
+| `docker compose up --build` | All 4 services healthy, containers run as non-root |
 
 What the suites cover:
 - **Credentials and access:** invalid credentials, refresh rotation and reuse detection, rate limiting,
@@ -133,7 +120,6 @@ backend/              NestJS API, ingestion, device health, realtime (src/module
   test/integration/   Tests against real TimescaleDB + Mosquitto
   test/e2e/           End-to-end HTTP / MQTT / Socket.IO scenarios
 frontend/             Next.js console (src/app routes, src/features screens, src/components design system)
-simulator/            Gateway simulator and demo provisioning (demo tooling, not a production adapter)
 infra/mosquitto/      Broker configuration, bootstrap and healthcheck
 docs/                 Architecture, API, MQTT, realtime, limitations, plan
 ```
@@ -156,7 +142,6 @@ validates them at start-up and refuses to start with a clear list of problems. M
 | `REALTIME_FLUSH_INTERVAL_MS` | Live update batching |
 | `BACKEND_INTERNAL_URL`, `NEXT_PUBLIC_SOCKET_URL` | Console: API proxy target and browser socket URL (both required at build time) |
 | `SEED_ADMIN_*`, `SEED_OPERATOR_*` | Development seed accounts |
-| `INDUSTRIX_API_URL`, `SIMULATOR_MQTT_URL` | Demo tooling |
 | `LOG_LEVEL`, `NODE_ENV` | Runtime |
 
 ## Documentation

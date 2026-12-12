@@ -67,8 +67,10 @@ describe('diagnostics contract', () => {
 
   it('only allows read probes', () => {
     const base = { requestId: id, issuedAt: '2026-12-10T08:00:00Z', expiresAt: '2026-12-10T08:00:30Z', protocol: 'MODBUS_TCP', config: { host: 'x' } };
-    expect(diagnosticRequestSchema.parse({ ...base, probe: {} }).probe.modbus).toEqual({ functionCode: 3, address: 0, quantity: 1 });
+    expect(diagnosticRequestSchema.parse({ ...base, probe: {} }).probe.modbus).toEqual({ functionCode: 3, address: 0, quantity: 1, wordOrder: 'big', scale: 1, offset: 0 });
     expect(diagnosticRequestSchema.safeParse({ ...base, probe: { modbus: { functionCode: 6 } } }).success).toBe(false);
+    expect(diagnosticRequestSchema.safeParse({ ...base, probe: { modbus: { functionCode: 5 } } }).success).toBe(false);
+    expect(diagnosticRequestSchema.safeParse({ ...base, probe: { modbus: { functionCode: 1, address: 7 } } }).success).toBe(true);
     expect(diagnosticRequestSchema.safeParse({ ...base, probe: { modbus: { functionCode: 3, value: 1 } } }).success).toBe(false);
   });
 

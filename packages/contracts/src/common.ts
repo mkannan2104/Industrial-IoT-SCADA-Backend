@@ -1,5 +1,14 @@
 import { z } from 'zod';
 
+/**
+ * Readable message for a missing value, everywhere a schema does not define its own ("This field is required"
+ * instead of "Invalid input: expected string, received undefined"). Schema-level messages take precedence.
+ */
+z.config({
+  customError: (issue) =>
+    issue.input === undefined && (issue.code === 'invalid_type' || issue.code === 'invalid_value') ? 'This field is required' : undefined,
+});
+
 /** Human-readable identifier used in MQTT topics: letters, digits, `_` and `-`. */
 export const CODE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 

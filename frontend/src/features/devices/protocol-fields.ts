@@ -92,7 +92,7 @@ export const PROTOCOL_FIELDS: Record<DeviceProtocol, ProtocolFieldSpec[]> = {
 
 export const PROTOCOL_HELP: Record<DeviceProtocol, string> = {
   MODBUS_TCP: 'The gateway connects to the device over the plant network and reads its registers.',
-  MODBUS_RTU: 'RS-485 line settings must match every device on the bus; each device needs its own slave ID.',
+  MODBUS_RTU: 'All devices on one serial port must use the same baud rate, parity, data and stop bits; each needs its own slave ID.',
   OPC_UA: 'The gateway opens the OPC UA session. Passwords stay on the gateway and are never stored in the platform.',
   MQTT: 'No field settings: the device publishes through the gateway.',
 };

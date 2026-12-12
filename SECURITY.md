@@ -69,8 +69,7 @@ Recommended deployment (IEC 62443 zones and conduits):
 * Logs: pino redacts `authorization`, `cookie`, `set-cookie` and any `password`, `secret`, `token`, `accessToken`,
   `refreshToken` field. Request bodies are not logged.
 * Configuration comes from environment variables validated at start-up; nothing secret is hardcoded. `.env` is
-  git-ignored and excluded from Docker build contexts. The simulator's local credential file
-  (`simulator/.demo/gateway.json`) is created with mode 600 and git-ignored.
+  git-ignored and excluded from Docker build contexts.
 
 ## Input handling
 

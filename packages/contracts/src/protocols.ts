@@ -23,10 +23,14 @@ const HOSTNAME = /^(?=.{1,253}$)([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)(\.
 const IPV4 = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
 
 /** IPv4 address or DNS host name as seen from the gateway. */
+const required = (label: string) => ({
+  error: (issue: { input?: unknown }) => (issue.input === undefined ? `${label} is required` : undefined),
+});
+
 export const deviceHostSchema = z
-  .string()
+  .string(required('Host'))
   .trim()
-  .min(1, 'Required')
+  .min(1, 'Host is required')
   .max(253)
   .refine((h) => IPV4.test(h) || (HOSTNAME.test(h) && !/^\d+(\.\d+)*$/.test(h)), 'Enter an IPv4 address (e.g. 192.168.1.20) or a host name');
 
@@ -55,7 +59,11 @@ export const SERIAL_PORT_PATTERN = /^(\/dev\/[A-Za-z0-9._:/-]{1,120}|COM[1-9]\d{
 
 export const modbusRtuConfigSchema = z
   .object({
-    serialPort: z.string().trim().regex(SERIAL_PORT_PATTERN, 'Enter a serial device such as /dev/ttyUSB0 or COM3'),
+    serialPort: z
+      .string(required('Serial port'))
+      .trim()
+      .min(1, 'Serial port is required')
+      .regex(SERIAL_PORT_PATTERN, 'Enter a serial device such as /dev/ttyUSB0 or COM3'),
     baudRate: z.coerce
       .number()
       .refine((b): b is (typeof MODBUS_BAUD_RATES)[number] => (MODBUS_BAUD_RATES as readonly number[]).includes(b), 'Select a supported baud rate')
@@ -82,8 +90,9 @@ export const OPCUA_ENDPOINT_PATTERN = /^opc\.tcp:\/\/([A-Za-z0-9.-]+|\[[0-9A-Fa-
 export const opcUaConfigSchema = z
   .object({
     endpointUrl: z
-      .string()
+      .string(required('Endpoint URL'))
       .trim()
+      .min(1, 'Endpoint URL is required')
       .max(500)
       .regex(OPCUA_ENDPOINT_PATTERN, 'Enter an endpoint such as opc.tcp://192.168.1.30:4840')
       .refine((u) => {

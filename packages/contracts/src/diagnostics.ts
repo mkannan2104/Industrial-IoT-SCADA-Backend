@@ -4,6 +4,7 @@ import { DEVICE_PROTOCOLS, type DeviceProtocol } from './enums.js';
 import { isoTimestampSchema } from './mqtt.js';
 import { protocolConfigSchema } from './devices.js';
 import type { ProtocolConfig } from './protocols.js';
+import { MODBUS_REGISTER_TYPES, MODBUS_VALUE_FORMATS, MODBUS_WORD_ORDERS, OPCUA_NODE_ID_PATTERN } from './tag-sources.js';
 
 /**
  * Connection tests ("diagnostics") are executed BY THE EDGE GATEWAY, because only the gateway can reach the field
@@ -53,20 +54,35 @@ export const DIAGNOSTIC_ERROR_CODES = {
 } as const;
 export type DiagnosticErrorCode = keyof typeof DIAGNOSTIC_ERROR_CODES;
 
-/** Read-only probe. Modbus: one read of 1–4 registers; OPC UA: read of one variable (default: ServerStatus.State). */
+/**
+ * Read-only probe: one Modbus read (FC01/02/03/04, at most 4 registers or bits) or one OPC UA variable read
+ * (default: ServerStatus.State). When the probe targets a tag, `tag` and the Modbus decoding settings let the
+ * gateway report the engineering value ("voltage = 231.2 V") instead of raw registers.
+ */
 export const diagnosticProbeSchema = z.object({
   modbus: z
     .object({
-      functionCode: z.union([z.literal(3), z.literal(4)]).default(3),
+      functionCode: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).default(3),
       address: z.number().int().min(0).max(65_535).default(0),
       quantity: z.number().int().min(1).max(4).default(1),
+      format: z.enum(MODBUS_VALUE_FORMATS).optional(),
+      wordOrder: z.enum(MODBUS_WORD_ORDERS).default('big'),
+      bit: z.number().int().min(0).max(15).optional(),
+      scale: z.number().finite().default(1),
+      offset: z.number().finite().default(0),
     })
     .strict()
-    .default({ functionCode: 3, address: 0, quantity: 1 }),
+    .refine((m) => m.address + m.quantity - 1 <= 65_535, 'Read beyond address 65535')
+    .default({ functionCode: 3, address: 0, quantity: 1, wordOrder: 'big', scale: 1, offset: 0 }),
   opcua: z
-    .object({ nodeId: z.string().trim().min(1).max(200).default('ns=0;i=2259') })
+    .object({ nodeId: z.string().trim().min(1).max(500).default('ns=0;i=2259') })
     .strict()
     .default({ nodeId: 'ns=0;i=2259' }),
+  /** The tag being read, when the probe targets one. */
+  tag: z
+    .object({ key: codeSchema, name: z.string().trim().min(1).max(120), unit: z.string().trim().max(32).optional() })
+    .strict()
+    .optional(),
 });
 export type DiagnosticProbe = z.infer<typeof diagnosticProbeSchema>;
 
@@ -121,14 +137,31 @@ export const diagnosticEventSchema = z.discriminatedUnion('type', [
 ]);
 export type DiagnosticEvent = z.infer<typeof diagnosticEventSchema>;
 
+/**
+ * What the test reads. Defaults: the device's first active mapped tag, else holding register 0 (Modbus) or
+ * ServerStatus.State (OPC UA).
+ */
+export const connectionTestTargetSchema = z.union([
+  z.object({ tagId: z.uuid('Select a tag') }).strict(),
+  z
+    .object({
+      registerType: z.enum(MODBUS_REGISTER_TYPES),
+      address: z.coerce.number().int('Address must be a whole number').min(0, 'Address must be between 0 and 65535').max(65_535, 'Address must be between 0 and 65535'),
+    })
+    .strict(),
+  z.object({ nodeId: z.string().trim().regex(OPCUA_NODE_ID_PATTERN, 'Enter a node ID such as ns=2;s=Line1.Temperature') }).strict(),
+]);
+export type ConnectionTestTarget = z.infer<typeof connectionTestTargetSchema>;
+
 /** API: start a connection test. Either a saved device, or unsaved settings on a gateway (test before save). */
 export const startConnectionTestSchema = z.union([
-  z.object({ deviceId: z.uuid() }).strict(),
+  z.object({ deviceId: z.uuid(), target: connectionTestTargetSchema.optional() }).strict(),
   z
     .object({
       gatewayId: z.uuid('Select a gateway'),
       protocol: z.enum(DEVICE_PROTOCOLS),
       protocolConfig: protocolConfigSchema,
+      target: connectionTestTargetSchema.optional(),
     })
     .strict(),
 ]);
@@ -158,6 +191,8 @@ export interface ConnectionTestDto {
   device: { id: string; code: string } | null;
   protocol: DeviceProtocol;
   config: ProtocolConfig;
+  /** What the test reads, e.g. "Tag voltage · Holding register 0 · uint16 · × 0.1" or "ServerStatus.State (ns=0;i=2259)". */
+  target: string;
   status: DiagnosticRunStatus;
   steps: DiagnosticStepDto[];
   summary: string | null;

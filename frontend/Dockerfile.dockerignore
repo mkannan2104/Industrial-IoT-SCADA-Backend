@@ -11,5 +11,3 @@ docs
 infra
 backend/*
 !backend/package.json
-simulator/*
-!simulator/package.json
