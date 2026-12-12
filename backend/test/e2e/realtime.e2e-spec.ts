@@ -28,8 +28,8 @@ describe('realtime socket authorization (e2e)', () => {
     await resetData(t.prisma);
     await createUser(t, { ...ADMIN, role: 'ADMIN' });
     admin = (await login(t, ADMIN.email, ADMIN.password)).token;
-    a = await createTopology(t, admin, { plant: 'PLANT-A', gateway: 'GW-A1', device: 'METER-A1' });
-    b = await createTopology(t, admin, { plant: 'PLANT-B', gateway: 'GW-B1', device: 'METER-B1' });
+    a = await createTopology(t, admin, { plant: 'PLANT-A', device: 'METER-A1' });
+    b = await createTopology(t, admin, { plant: 'PLANT-B', device: 'METER-B1' });
     operatorId = await createUser(t, { ...OPERATOR, role: 'OPERATOR', plantIds: [a.plant.id] });
     operator = (await login(t, OPERATOR.email, OPERATOR.password)).token;
   });
@@ -77,10 +77,10 @@ describe('realtime socket authorization (e2e)', () => {
       if (e.plantId !== a.plant.id) leaked.push(e);
     });
     const health = t.app.get(DeviceHealthService);
-    await health.recordActivity(b.gateway.gateway.id, [b.device.id], new Date(), 'TEST');
+    await health.recordActivity(b.device.id, new Date(), 'TEST');
     // Plant A's own transition must arrive; plant B's must not.
     const own = nextEvent(s, ServerEvents.DeviceStatus, (e) => e.deviceId === a.device.id);
-    await health.recordActivity(a.gateway.gateway.id, [a.device.id], new Date(), 'TEST');
+    await health.recordActivity(a.device.id, new Date(), 'TEST');
     await own;
     expect(leaked).toEqual([]);
   });

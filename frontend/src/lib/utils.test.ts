@@ -46,7 +46,7 @@ describe('permissions', () => {
   it('grants management only to administrators', () => {
     expect(can({ ...base, role: 'ADMIN', plantIds: null }, 'users:manage')).toBe(true);
     expect(can({ ...base, role: 'OPERATOR' }, 'users:manage')).toBe(false);
-    expect(can({ ...base, role: 'OPERATOR' }, 'gateways:manage')).toBe(false);
+    expect(can({ ...base, role: 'OPERATOR' }, 'devices:manage')).toBe(false);
     expect(can(null, 'audit:view')).toBe(false);
   });
 });

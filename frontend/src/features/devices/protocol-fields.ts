@@ -1,5 +1,6 @@
 import {
   DEVICE_PROTOCOLS,
+  DEVICE_TYPE_PROTOCOLS,
   MODBUS_BAUD_RATES,
   OPCUA_AUTH_MODES,
   OPCUA_SECURITY_MODES,
@@ -7,9 +8,11 @@ import {
   SERIAL_DATA_BITS,
   SERIAL_PARITIES,
   SERIAL_STOP_BITS,
+  PROTOCOL_LABELS,
   parseProtocolConfig,
   protocolConfigSchemas,
   type DeviceProtocol,
+  type DeviceType,
   type ProtocolConfig,
   type ProtocolConfigIssue,
 } from '@industrix/contracts';
@@ -30,11 +33,18 @@ export interface ProtocolFieldSpec {
   unit?: string;
   min?: number;
   max?: number;
+  /** Shows the required marker even for non-text inputs (the contract has no default for it). */
+  required?: boolean;
   /** Takes the full row of the two-column grid. */
   wide?: boolean;
   /** Only shown (and sent) when this returns true for the current draft. */
   visible?: (draft: ProtocolDraft) => boolean;
 }
+
+/** Protocols the contract offers for a device type, in display order. */
+export const protocolsForType = (type: DeviceType): readonly DeviceProtocol[] => DEVICE_TYPE_PROTOCOLS[type];
+
+export const protocolOptionsFor = (type: DeviceType): SelectOption[] => protocolsForType(type).map((p) => ({ value: p, label: PROTOCOL_LABELS[p] }));
 
 /** Form-side values: everything is a string, exactly as the inputs hold it. */
 export type ProtocolDraft = Record<string, string>;
@@ -57,24 +67,33 @@ const timeout = (fallback: number): ProtocolFieldSpec => ({
   hint: `100–30000 ms, default ${fallback}`,
 });
 
-export const PROTOCOL_FIELDS: Record<DeviceProtocol, ProtocolFieldSpec[]> = {
-  MODBUS_TCP: [
-    { name: 'host', label: 'Host', kind: 'text', placeholder: '192.168.1.20', hint: 'IPv4 address or host name, as seen from the gateway' },
-    { name: 'port', label: 'Port', kind: 'number', min: 1, max: 65_535, hint: 'Modbus TCP default is 502' },
-    { name: 'unitId', label: 'Unit ID', kind: 'number', min: 0, max: 255, hint: 'Usually 1; 255 or 0 for some direct-connected devices' },
-    timeout(1000),
-  ],
-  MODBUS_RTU: [
-    { name: 'serialPort', label: 'Serial port', kind: 'text', placeholder: '/dev/ttyUSB0', hint: 'Device path on the gateway, e.g. /dev/ttyUSB0, /dev/serial/by-id/… or COM3', wide: true },
+const SERIAL_FIELDS: ProtocolFieldSpec[] = [
+    { name: 'serialPort', label: 'Serial port', kind: 'text', placeholder: '/dev/ttyUSB0', hint: 'Device path on the machine running the agent, e.g. /dev/ttyUSB0, /dev/serial/by-id/… or COM3', wide: true },
     { name: 'baudRate', label: 'Baud rate', kind: 'select', options: opts(MODBUS_BAUD_RATES) },
     { name: 'parity', label: 'Parity', kind: 'select', options: opts(SERIAL_PARITIES, PARITY_LABELS) },
     { name: 'dataBits', label: 'Data bits', kind: 'select', options: opts(SERIAL_DATA_BITS) },
     { name: 'stopBits', label: 'Stop bits', kind: 'select', options: opts(SERIAL_STOP_BITS) },
     { name: 'slaveId', label: 'Slave ID', kind: 'number', min: 1, max: 247, hint: 'Address of this device on the bus (1–247)' },
     timeout(1000),
+  ];
+
+export const PROTOCOL_FIELDS: Record<DeviceProtocol, ProtocolFieldSpec[]> = {
+  MODBUS_TCP: [
+    { name: 'host', label: 'Host', kind: 'text', placeholder: '192.168.1.20', hint: 'IPv4 address or host name, as seen from the device agent' },
+    { name: 'port', label: 'Port', kind: 'number', min: 1, max: 65_535, hint: 'Modbus TCP default is 502' },
+    { name: 'unitId', label: 'Unit ID', kind: 'number', min: 0, max: 255, hint: 'Usually 1; 255 or 0 for some direct-connected devices' },
+    timeout(1000),
+  ],
+  MODBUS_RTU: SERIAL_FIELDS,
+  RS232: SERIAL_FIELDS,
+  ETHERNET: [
+    { name: 'host', label: 'Host', kind: 'text', placeholder: '192.168.1.20', hint: 'IPv4 address or host name, as seen from the device agent' },
+    { name: 'port', label: 'Port', kind: 'number', min: 1, max: 65_535, required: true, hint: 'TCP port the equipment listens on (Modbus TCP default is 502)' },
+    { name: 'unitId', label: 'Unit ID', kind: 'number', min: 0, max: 255, hint: 'Usually 1; 255 or 0 for some direct-connected devices' },
+    timeout(1000),
   ],
   OPC_UA: [
-    { name: 'endpointUrl', label: 'Endpoint URL', kind: 'text', placeholder: 'opc.tcp://192.168.1.30:4840', hint: 'opc.tcp://host:port/path, as reachable from the gateway', wide: true },
+    { name: 'endpointUrl', label: 'Endpoint URL', kind: 'text', placeholder: 'opc.tcp://192.168.1.30:4840', hint: 'opc.tcp://host:port/path, as reachable from the device agent', wide: true },
     { name: 'securityMode', label: 'Security mode', kind: 'select', options: opts(OPCUA_SECURITY_MODES, SECURITY_MODE_LABELS) },
     { name: 'securityPolicy', label: 'Security policy', kind: 'select', options: opts(OPCUA_SECURITY_POLICIES), hint: 'None only with security mode None' },
     { name: 'authentication', label: 'Authentication', kind: 'select', options: opts(OPCUA_AUTH_MODES, AUTH_LABELS) },
@@ -82,7 +101,7 @@ export const PROTOCOL_FIELDS: Record<DeviceProtocol, ProtocolFieldSpec[]> = {
       name: 'username',
       label: 'User name',
       kind: 'text',
-      hint: 'The password is never entered in the platform; configure it on the gateway.',
+      hint: 'The password is never entered in the platform; configure it in the device agent.',
       visible: (d) => d.authentication === 'username',
     },
     timeout(5000),
@@ -91,10 +110,12 @@ export const PROTOCOL_FIELDS: Record<DeviceProtocol, ProtocolFieldSpec[]> = {
 };
 
 export const PROTOCOL_HELP: Record<DeviceProtocol, string> = {
-  MODBUS_TCP: 'The gateway connects to the device over the plant network and reads its registers.',
-  MODBUS_RTU: 'All devices on one serial port must use the same baud rate, parity, data and stop bits; each needs its own slave ID.',
-  OPC_UA: 'The gateway opens the OPC UA session. Passwords stay on the gateway and are never stored in the platform.',
-  MQTT: 'No field settings: the device publishes through the gateway.',
+  MODBUS_TCP: "The device's agent connects to the equipment over the plant network and reads its registers.",
+  MODBUS_RTU: 'RS-485 bus. All devices on one serial port must use the same baud rate, parity, data and stop bits; each needs its own slave ID.',
+  RS232: 'RS-232 point-to-point serial link, read with Modbus RTU framing: the line settings must match the equipment exactly.',
+  ETHERNET: "Register-mapped Modbus link over TCP/IP. The device's agent connects to this host and port and reads the registers mapped on the tags.",
+  OPC_UA: "The device's agent opens the OPC UA session. Passwords stay with the agent and are never stored in the platform.",
+  MQTT: 'No field settings: the device publishes to the platform over MQTT itself.',
 };
 
 /** Contract defaults per protocol (fields without a default are absent). */

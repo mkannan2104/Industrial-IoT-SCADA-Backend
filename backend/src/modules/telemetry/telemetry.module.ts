@@ -1,7 +1,7 @@
 import { Module } from '@nestjs/common';
 import { DeviceHealthModule } from '../device-health/device-health.module.js';
 import { IngestController } from './ingest.controller.js';
-import { GatewayAuthGuard } from './gateway-auth.guard.js';
+import { DeviceAuthGuard } from './device-auth.guard.js';
 import { IngestionRegistryService } from './ingestion-registry.service.js';
 import { IngestionStatsService } from './ingestion-stats.service.js';
 import { TelemetryIngestionService } from './telemetry-ingestion.service.js';
@@ -18,8 +18,8 @@ import { TelemetryRepository } from './telemetry.repository.js';
     TelemetryRepository,
     IngestionRegistryService,
     IngestionStatsService,
-    GatewayAuthGuard,
+    DeviceAuthGuard,
   ],
-  exports: [TelemetryIngestionService, IngestionStatsService, IngestionRegistryService, GatewayAuthGuard],
+  exports: [TelemetryIngestionService, IngestionStatsService, IngestionRegistryService, DeviceAuthGuard],
 })
 export class TelemetryModule {}

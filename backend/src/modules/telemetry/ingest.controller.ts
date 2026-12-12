@@ -4,19 +4,19 @@ import { ApiBasicAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { heartbeatPayloadSchema, httpTelemetrySchema, type HeartbeatPayload, type HttpTelemetryInput } from '@industrix/contracts';
 import { Errors } from '../../common/http/app-exception.js';
 import { Public } from '../auth/decorators/public.decorator.js';
-import { GatewayAuthGuard, type GatewayRequest } from './gateway-auth.guard.js';
+import { DeviceAuthGuard, type DeviceRequest } from './device-auth.guard.js';
 import { MessageRejectedError } from './ingestion-errors.js';
 import { IngestionStatsService } from './ingestion-stats.service.js';
 import { TelemetryIngestionService } from './telemetry-ingestion.service.js';
 
 /**
- * HTTP ingestion for gateways that cannot hold an MQTT session. Same validation and persistence path as MQTT.
- * Authenticated with gateway credentials, not user tokens.
+ * HTTP ingestion for devices that cannot hold an MQTT session. Same validation and persistence path as MQTT.
+ * Authenticated with the device's own credentials, not user tokens.
  */
 @ApiTags('Ingestion')
 @ApiBasicAuth()
 @Public()
-@UseGuards(GatewayAuthGuard)
+@UseGuards(DeviceAuthGuard)
 @Throttle({ default: { limit: 600, ttl: 60_000 } })
 @Controller({ path: 'ingest', version: '1' })
 export class IngestController {
@@ -27,13 +27,12 @@ export class IngestController {
 
   @Post('telemetry')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Submit readings of one device (gateway Basic auth)' })
-  async telemetry(@Req() req: GatewayRequest, @Body({ schema: httpTelemetrySchema }) body: HttpTelemetryInput) {
-    const gw = req.gateway!;
+  @ApiOperation({ summary: 'Submit readings of the calling device (device Basic auth)' })
+  async telemetry(@Req() req: DeviceRequest, @Body({ schema: httpTelemetrySchema }) body: HttpTelemetryInput) {
+    const device = req.device!;
     this.stats.messageReceived();
     try {
-      const { device, ...payload } = body;
-      const result = await this.ingestion.ingestTelemetry({ plantCode: gw.plantCode, gatewayCode: gw.code, deviceCode: device }, payload, 'http');
+      const result = await this.ingestion.ingestTelemetry({ plantCode: device.plantCode, deviceCode: device.code }, body, 'http');
       this.stats.messageProcessed(result);
       return { data: result };
     } catch (err) {
@@ -43,12 +42,12 @@ export class IngestController {
 
   @Post('heartbeat')
   @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiOperation({ summary: 'Gateway heartbeat (gateway Basic auth)' })
-  async heartbeat(@Req() req: GatewayRequest, @Body({ schema: heartbeatPayloadSchema }) body: HeartbeatPayload): Promise<void> {
-    const gw = req.gateway!;
+  @ApiOperation({ summary: 'Device heartbeat (device Basic auth)' })
+  async heartbeat(@Req() req: DeviceRequest, @Body({ schema: heartbeatPayloadSchema }) body: HeartbeatPayload): Promise<void> {
+    const device = req.device!;
     this.stats.messageReceived();
     try {
-      await this.ingestion.ingestHeartbeat({ plantCode: gw.plantCode, gatewayCode: gw.code }, body);
+      await this.ingestion.ingestHeartbeat({ plantCode: device.plantCode, deviceCode: device.code }, body);
       this.stats.messageProcessed();
     } catch (err) {
       throw this.mapRejection(err);

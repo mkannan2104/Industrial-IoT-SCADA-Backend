@@ -10,10 +10,10 @@ import { DATA_TYPE_LABELS } from '../shared/labels';
 import { tagLimitsSummary } from '../shared/resource-tables';
 import { TagActivationMenu } from './tag-activation';
 
-/** Where the gateway reads the tag; a Modbus/OPC UA tag without a source cannot be polled. */
+/** Where the device agent reads the tag; a Modbus/OPC UA tag without a source cannot be polled. */
 export function TagSourceCell({ tag }: { tag: Pick<TagDto, 'source' | 'device'> }) {
   if (!tag.source && tagSourceRequired(tag.device.protocol)) {
-    return <span title="The gateway cannot poll this tag until its source is set"><Badge tone="warn">Not mapped</Badge></span>;
+    return <span title="The device agent cannot poll this tag until its source is set"><Badge tone="warn">Not mapped</Badge></span>;
   }
   const text = describeTagSource(tag.device.protocol, tag.source);
   return <span title={text} className="block max-w-64 truncate font-mono text-sm text-text-muted">{text}</span>;

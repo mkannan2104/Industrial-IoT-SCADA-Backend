@@ -46,6 +46,10 @@ const nextConfig: NextConfig = {
   async rewrites() {
     return [{ source: '/api/:path*', destination: `${backend}/api/:path*` }];
   },
+  // The live monitoring board is the home page; keep links to its old address working.
+  async redirects() {
+    return [{ source: '/monitoring', destination: '/', permanent: true }];
+  },
   async headers() {
     return [
       {

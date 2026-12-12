@@ -1,6 +1,6 @@
 # INDUSTRIX — Industrial IoT & SCADA monitoring (MVP)
 
-INDUSTRIX collects telemetry from plant-floor equipment through edge gateways over MQTT. It validates and stores the
+INDUSTRIX collects telemetry from plant-floor equipment through each device's own MQTT connection. It validates and stores the
 data in TimescaleDB and shows it live in a web console with role-based plant access.
 
 > **Monitoring only.** The platform never writes to PLCs or other equipment. See [SECURITY.md](SECURITY.md).
@@ -16,27 +16,31 @@ data in TimescaleDB and shows it live in a web console with role-based plant acc
 
 - **Users and roles.** Users sign in with JWT access tokens plus rotating httpOnly refresh cookies. Administrators
   manage configuration; operators see their assigned plants only.
-- **Configuration.** Admins set up plants, gateways, devices (PLC / energy meter / sensor) and tags with ranges and
-  warning/alarm limits.
-- **Gateway credentials.** Each gateway gets its own MQTT credentials and ACL, provisioned in the broker
-  automatically. The secret is shown once, can be rotated, and the gateway can be deactivated.
+- **Configuration.** Admins set up plants, devices (PLC / energy meter / sensor) and tags with ranges and
+  warning/alarm limits. There is no gateway: every device belongs to a plant and is its own MQTT client.
+- **Communication protocols per device type.** Energy meters: RS-485 (Modbus RTU), RS-232, Modbus TCP, Ethernet.
+  PLCs: OPC UA, Modbus TCP, Ethernet. Sensors: RS-485, Modbus TCP, MQTT. The device form offers only the protocols
+  of the chosen type, with the settings that protocol needs.
+- **Device credentials.** Each device gets its own MQTT credentials and ACL, provisioned in the broker
+  automatically. The secret is shown once, can be rotated, and the device can be deactivated.
 - **Ingestion.** MQTT QoS 1 with a persistent session and at-least-once delivery. Messages are validated per
-  reading, duplicate writes have no effect, and failures are retried with backoff. Gateways can also send over HTTP.
-- **Device health.** Each gateway and device is tracked as online or offline using telemetry, heartbeats, the MQTT
-  Last Will and per-entity timeouts. Every change is recorded in a connectivity history.
+  reading, duplicate writes have no effect, and failures are retried with backoff. Devices can also send over HTTP.
+- **Device health.** Each device is tracked as online or offline using telemetry, heartbeats, the MQTT
+  Last Will and per-device timeouts. Every change is recorded in a connectivity history.
 - **Console.** Fleet dashboard, live monitoring (Socket.IO, per-plant rooms), history charts with automatic
   aggregation, CSV export, and an audit trail.
 - **Protocol settings and connection tests.** Devices carry validated settings per protocol: Modbus TCP (IP/host,
-  port, unit ID), Modbus RTU over RS-485 (serial port, baud rate, data bits, parity, stop bits, slave ID), OPC UA
-  (endpoint URL, security mode/policy, authentication). "Test connection" asks the **gateway** to run a read-only
-  test (serial port → RS-485 exchange with CRC check, or DNS → TCP → Modbus read, or OPC UA handshake → session → read)
-  and streams each step live, ending with a result or a coded error with troubleshooting guidance.
-- **Tag sources and gateway configuration.** Each tag says where its value comes from on the device (Modbus register
-  type, address, format, word order, bit, scale/offset; OPC UA node ID; optional MQTT field). The platform validates
-  sources per protocol, refuses inconsistent RS-485 lines (shared baud rate/parity/stop bits, unique slave IDs) and
-  duplicate Modbus TCP units, and serves each gateway its configuration (devices, settings, tags with sources) over
-  HTTP, announced by a retained MQTT notice whenever it changes. Connection tests can read a chosen tag, register or
-  node and report the decoded value.
+  port, unit ID), RS-485 and RS-232 (serial port, baud rate, data bits, parity, stop bits, slave ID), Ethernet (IP/host,
+  port and unit ID, registers over a TCP socket), OPC UA (endpoint URL, security mode/policy, authentication). "Test connection" of a saved device asks
+  the **device's agent** to run a read-only test (serial port → exchange with CRC check, or DNS → TCP → Modbus read,
+  or OPC UA handshake → session → read) and streams each step live, ending with a result or a coded error with
+  troubleshooting guidance.
+- **Tag sources and device configuration.** Each tag says where its value comes from on the device (Modbus register
+  type, address, format, word order, bit, scale/offset; OPC UA node ID; optional field name for MQTT).
+  The platform validates sources per protocol, refuses inconsistent serial lines (shared baud rate/parity/stop bits,
+  unique slave IDs) and duplicate Modbus TCP units, and serves each device its configuration (settings, tags with
+  sources) over HTTP, announced by a retained MQTT notice whenever it changes. Connection tests can read a chosen
+  tag, register or node and report the decoded value.
 
 ## Quick start (Docker)
 
@@ -60,7 +64,7 @@ Then open:
 
 All ports are bound to `127.0.0.1`.
 
-Create plants, gateways, devices and tags in the console. Run your own edge gateway software with the gateway
+Create plants, devices and tags in the console. Run your own agent software for each device with the device
 code and secret shown at creation (see [docs/MQTT.md](docs/MQTT.md)).
 
 ## Local development
@@ -94,11 +98,11 @@ Last full run, 2026-12-10, on macOS with Node 26:
 
 | Suite | Result |
 |---|---|
-| Contracts unit | 18 passed |
-| Backend unit | 40 passed |
-| Backend integration (real TimescaleDB + Mosquitto) | 23 passed |
-| Backend e2e | 39 passed |
-| Console unit | 49 passed |
+| Contracts unit | 39 passed |
+| Backend unit | 55 passed |
+| Backend integration (real TimescaleDB + Mosquitto) | 43 passed |
+| Backend e2e | 50 passed |
+| Console unit | 115 passed |
 | Lint, typecheck, build in all workspaces | pass |
 | `docker compose up --build` | All 4 services healthy, containers run as non-root |
 
@@ -137,7 +141,7 @@ validates them at start-up and refuses to start with a clear list of problems. M
 | `JWT_ACCESS_SECRET` (≥ 32 chars), `JWT_ACCESS_TTL_SECONDS`, `REFRESH_TOKEN_TTL_DAYS`, `COOKIE_SECURE` | Authentication |
 | `MQTT_URL`, `MQTT_SERVICE_USERNAME`, `MQTT_SERVICE_PASSWORD`, `MQTT_CLIENT_ID`, `MQTT_INGESTION_ENABLED` | Broker service account and ingestion session |
 | `DEVICE_OFFLINE_TIMEOUT_SECONDS`, `HEALTH_SWEEP_INTERVAL_MS` | Device health |
-| `CONNECTION_TEST_TIMEOUT_SECONDS` (5–300, default 45) | Deadline for a gateway to finish a connection test |
+| `CONNECTION_TEST_TIMEOUT_SECONDS` (5–300, default 45) | Deadline for a device agent to finish a connection test |
 | `TELEMETRY_MAX_AGE_SECONDS`, `TELEMETRY_MAX_FUTURE_SKEW_SECONDS` | Accepted timestamp window |
 | `REALTIME_FLUSH_INTERVAL_MS` | Live update batching |
 | `BACKEND_INTERNAL_URL`, `NEXT_PUBLIC_SOCKET_URL` | Console: API proxy target and browser socket URL (both required at build time) |

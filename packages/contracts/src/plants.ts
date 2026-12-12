@@ -31,7 +31,7 @@ export const createPlantSchema = z.object({
 });
 export type CreatePlantInput = z.infer<typeof createPlantSchema>;
 
-/** The plant code is part of MQTT topics and gateway ACLs, so it is immutable. */
+/** The plant code is part of MQTT topics and device ACLs, so it is immutable. */
 export const updatePlantSchema = z
   .object({
     name: nameSchema,
@@ -63,7 +63,7 @@ export interface PlantDto {
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
-  counts: { gateways: number; devices: number; users: number };
+  counts: { devices: number; users: number };
 }
 
 export interface PlantUserDto {

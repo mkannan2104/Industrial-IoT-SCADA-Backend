@@ -4,7 +4,7 @@ import { ClientEvents, ServerEvents, topics, type HistoryResponse, type LatestRe
 import { DeviceHealthService } from '../../src/modules/device-health/device-health.service.js';
 import { ADMIN, createUser, login, resetData, startApp, waitFor, type TestApp } from '../support/app.js';
 import { createTopology, type Topology } from '../support/fixtures.js';
-import { connectGateway, publish, telemetry } from '../support/mqtt.js';
+import { connectDevice, publish, telemetry } from '../support/mqtt.js';
 import { connectSocket, nextEvent, type ClientSocket } from '../support/socket.js';
 
 const OPERATOR = { email: 'operator@test.local', password: 'Operator-Password-2026' };
@@ -12,7 +12,7 @@ const bearer = (token: string) => ({ Authorization: `Bearer ${token}` });
 
 /**
  * The MVP acceptance scenario, end to end against real PostgreSQL/TimescaleDB and Mosquitto:
- * provisioning through the API → gateway publishes over MQTT with its issued credentials →
+ * provisioning through the API → the device publishes over MQTT with its issued credentials →
  * readings persisted → live socket updates → latest/history queries → offline detection → recovery → audit trail.
  */
 describe('acceptance scenario (e2e)', () => {
@@ -22,7 +22,7 @@ describe('acceptance scenario (e2e)', () => {
   let operatorId: string;
   let a: Topology;
   let b: Topology;
-  let gw: MqttClient | undefined;
+  let dev: MqttClient | undefined;
   let socket: ClientSocket | undefined;
   const t0 = new Date();
 
@@ -33,7 +33,7 @@ describe('acceptance scenario (e2e)', () => {
   });
   afterAll(async () => {
     socket?.close();
-    await gw?.endAsync(true);
+    await dev?.endAsync(true);
     await t.close();
   });
 
@@ -43,10 +43,10 @@ describe('acceptance scenario (e2e)', () => {
     expect(me.body.data).toMatchObject({ email: ADMIN.email, role: 'ADMIN' });
   });
 
-  it('2-5. admin creates plants, a gateway (credentials shown once), an energy meter and four tags', async () => {
-    a = await createTopology(t, admin, { plant: 'PLANT-A', gateway: 'GW-001', device: 'EM-001' });
-    b = await createTopology(t, admin, { plant: 'PLANT-B', gateway: 'GW-B01', device: 'EM-B01' });
-    expect(a.gateway.credentials).toMatchObject({ username: 'GW-001', topicPrefix: 'industrix/v1/PLANT-A/GW-001/' });
+  it('2-5. admin creates plants, an energy meter with its MQTT credentials (shown once) and four tags', async () => {
+    a = await createTopology(t, admin, { plant: 'PLANT-A', device: 'EM-001' });
+    b = await createTopology(t, admin, { plant: 'PLANT-B', device: 'EM-B01' });
+    expect(a.device.credentials).toMatchObject({ username: 'EM-001', topicPrefix: 'industrix/v1/PLANT-A/EM-001/' });
     expect(Object.keys(a.tags).sort()).toEqual(['current', 'power', 'temperature', 'voltage']);
   });
 
@@ -67,13 +67,13 @@ describe('acceptance scenario (e2e)', () => {
     expect(await socket.timeout(5_000).emitWithAck(ClientEvents.PlantSubscribe, { plantId: a.plant.id })).toEqual({ ok: true, plantId: a.plant.id });
   });
 
-  it('9. gateway connects with its issued credentials and publishes telemetry; the device goes ONLINE', async () => {
-    gw = await connectGateway(a.gateway.credentials.username, a.gateway.credentials.password, { will: { plantCode: 'PLANT-A' } });
+  it('9. the device connects with its issued credentials and publishes telemetry; the device goes ONLINE', async () => {
+    dev = await connectDevice(a.device.credentials.username, a.device.credentials.password, { will: { plantCode: 'PLANT-A' } });
     const online = nextEvent(socket!, ServerEvents.DeviceStatus, (e) => e.deviceId === a.device.id && e.status === 'ONLINE');
     const live = nextEvent(socket!, ServerEvents.TelemetryUpdate, (e) => e.readings.some((r) => r.tagId === a.tags.voltage!.id));
     await publish(
-      gw,
-      topics.telemetry('PLANT-A', 'GW-001', 'EM-001'),
+      dev,
+      topics.telemetry('PLANT-A', 'EM-001'),
       telemetry([
         { tag: 'voltage', value: 231.2 },
         { tag: 'current', value: 42.5 },
@@ -98,7 +98,7 @@ describe('acceptance scenario (e2e)', () => {
 
   it('12. history returns the stored samples', async () => {
     for (let i = 1; i <= 3; i++) {
-      await publish(gw!, topics.telemetry('PLANT-A', 'GW-001', 'EM-001'), telemetry([{ tag: 'voltage', value: 230 + i }], new Date(Date.now() + i)));
+      await publish(dev!, topics.telemetry('PLANT-A', 'EM-001'), telemetry([{ tag: 'voltage', value: 230 + i }], new Date(Date.now() + i)));
     }
     await waitFor(async () => (await t.prisma.telemetryReading.count({ where: { tagId: a.tags.voltage!.id } })) === 4);
     const from = new Date(t0.getTime() - 60_000).toISOString();
@@ -113,18 +113,16 @@ describe('acceptance scenario (e2e)', () => {
     expect(history.series[0]!.points.map((p) => p.v)).toEqual([231.2, 231, 232, 233]);
   });
 
-  it('13. silence beyond the timeout marks gateway and device OFFLINE; new data brings them back', async () => {
+  it('13. silence beyond the timeout marks the device OFFLINE; new data brings them back', async () => {
     const health = t.app.get(DeviceHealthService);
     const offline = nextEvent(socket!, ServerEvents.DeviceStatus, (e) => e.deviceId === a.device.id && e.status === 'OFFLINE');
-    const gwOffline = nextEvent(socket!, ServerEvents.GatewayStatus, (e) => e.gatewayId === a.gateway.gateway.id && e.status === 'OFFLINE');
     await health.sweep(new Date(Date.now() + 11_000));
     expect(await offline).toMatchObject({ reason: 'TIMEOUT', previousStatus: 'ONLINE' });
-    await gwOffline;
     const devices = await t.http().get(`/api/v1/devices/${a.device.id}`).set(bearer(operator)).expect(200);
     expect(devices.body.data.status).toBe('OFFLINE');
 
     const back = nextEvent(socket!, ServerEvents.DeviceStatus, (e) => e.deviceId === a.device.id && e.status === 'ONLINE');
-    await publish(gw!, topics.telemetry('PLANT-A', 'GW-001', 'EM-001'), telemetry([{ tag: 'voltage', value: 229.9 }]));
+    await publish(dev!, topics.telemetry('PLANT-A', 'EM-001'), telemetry([{ tag: 'voltage', value: 229.9 }]));
     expect(await back).toMatchObject({ previousStatus: 'OFFLINE' });
     const events = await t.http().get(`/api/v1/connectivity-events?deviceId=${a.device.id}`).set(bearer(operator)).expect(200);
     expect(events.body.data.length).toBeGreaterThanOrEqual(3);
@@ -133,9 +131,9 @@ describe('acceptance scenario (e2e)', () => {
   it('14. the audit trail records configuration and sign-in actions without secrets', async () => {
     const res = await t.http().get('/api/v1/audit-logs?pageSize=100').set(bearer(admin)).expect(200);
     const actions = new Set(res.body.data.map((e: { action: string }) => e.action));
-    for (const action of ['AUTH_LOGIN_SUCCEEDED', 'PLANT_CREATED', 'GATEWAY_CREATED', 'DEVICE_CREATED', 'TAG_CREATED', 'PLANT_USERS_ASSIGNED']) {
+    for (const action of ['AUTH_LOGIN_SUCCEEDED', 'PLANT_CREATED', 'DEVICE_CREATED', 'TAG_CREATED', 'PLANT_USERS_ASSIGNED']) {
       expect(actions, action).toContain(action);
     }
-    expect(JSON.stringify(res.body)).not.toContain(a.gateway.credentials.password);
+    expect(JSON.stringify(res.body)).not.toContain(a.device.credentials.password);
   });
 });

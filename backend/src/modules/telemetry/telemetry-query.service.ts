@@ -24,12 +24,12 @@ export class TelemetryQueryService {
     const where: Prisma.TagWhereInput = {
       plantId: this.access.scope(user, q.plantId),
       deviceId: q.deviceId,
-      device: { isActive: true, ...(q.gatewayId ? { gatewayId: q.gatewayId } : {}) },
+      device: { isActive: true },
       isActive: true,
     };
     const tags = await this.prisma.tag.findMany({
       where,
-      include: { latest: true, device: { select: { id: true, code: true, name: true, status: true, gatewayId: true } } },
+      include: { latest: true, device: { select: { id: true, code: true, name: true, status: true } } },
       orderBy: [{ device: { code: 'asc' } }, { key: 'asc' }],
       take: LATEST_TAG_LIMIT,
     });
@@ -46,7 +46,6 @@ export class TelemetryQueryService {
       alarmHigh: t.alarmHigh,
       staleAfterMs: staleAfterMs(t.pollingIntervalMs),
       device: { id: t.device.id, code: t.device.code, name: t.device.name, status: t.device.status },
-      gatewayId: t.device.gatewayId,
       plantId: t.plantId,
       value: t.latest?.value ?? null,
       quality: t.latest?.quality ?? null,

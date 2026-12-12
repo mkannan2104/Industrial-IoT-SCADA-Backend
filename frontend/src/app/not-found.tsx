@@ -10,7 +10,7 @@ export default function NotFoundPage() {
         description="The page you requested does not exist."
         action={
           <Link href="/" className={buttonClasses('secondary')}>
-            Go to overview
+            Go to live monitoring
           </Link>
         }
       />

@@ -22,14 +22,12 @@ describe('mergePlantSummary', () => {
   const counts = (online: number, offline: number) => ({ total: online + offline, online, offline, unknown: 0 });
   const plant = (id: string, online: number, generatedAt: string) => ({
     plantId: id,
-    gateways: counts(online, 0),
     devices: counts(online, 1),
     activeTags: 2,
     generatedAt,
   });
   const dto = {
     plants: { total: 2, active: 2 },
-    gateways: counts(3, 0),
     devices: counts(3, 2),
     activeTags: 4,
     perPlant: [plant('a', 1, '2026-12-10T12:00:00Z'), plant('b', 2, '2026-12-10T12:00:00Z')],
@@ -37,7 +35,7 @@ describe('mergePlantSummary', () => {
 
   it('replaces the plant entry and recomputes fleet totals', () => {
     const next = mergePlantSummary(dto, plant('a', 4, '2026-12-10T12:00:10Z') as unknown as PlantSummary);
-    expect(next.gateways.online).toBe(6);
+    expect(next.devices.online).toBe(6);
     expect(next.devices.offline).toBe(2);
   });
 

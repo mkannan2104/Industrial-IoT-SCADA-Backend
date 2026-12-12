@@ -5,21 +5,21 @@ import type { AppConfig } from '../../config/app-config.js';
 import { DomainEventBus } from '../../common/events/domain-events.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
 import { DeviceHealthService } from '../device-health/device-health.service.js';
-import { IngestionRegistryService, type DeviceContext, type GatewayContext } from './ingestion-registry.service.js';
+import { IngestionRegistryService, type DeviceContext } from './ingestion-registry.service.js';
 import { MessageRejectedError } from './ingestion-errors.js';
 import { validateReadings } from './reading-validator.js';
 import { TelemetryRepository } from './telemetry.repository.js';
 
-export interface GatewayAddress {
+export interface DeviceAddress {
   plantCode: string;
-  gatewayCode: string;
+  deviceCode: string;
 }
 
 export type IngestSource = 'mqtt' | 'http';
 
 /**
  * Transport-independent ingestion pipeline shared by MQTT and HTTP:
- * resolve identity → verify ownership (plant → gateway → device → tag) → validate readings →
+ * resolve identity → verify ownership (plant → device → tag) → validate readings →
  * persist idempotently → update connectivity → publish `telemetry.persisted`.
  *
  * Throws MessageRejectedError for permanent problems; any other error is transient (e.g. database
@@ -38,14 +38,8 @@ export class TelemetryIngestionService {
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
-  async ingestTelemetry(
-    addr: GatewayAddress & { deviceCode: string },
-    payload: TelemetryPayload,
-    source: IngestSource,
-    receivedAt: Date = new Date(),
-  ): Promise<IngestResult> {
-    const gateway = await this.resolveGateway(addr);
-    const device = this.resolveDevice(gateway, addr.deviceCode);
+  async ingestTelemetry(addr: DeviceAddress, payload: TelemetryPayload, source: IngestSource, receivedAt: Date = new Date()): Promise<IngestResult> {
+    const device = await this.resolveDevice(addr);
 
     const { accepted, rejected } = validateReadings(payload.readings, payload.ts, device.tags, {
       now: receivedAt,
@@ -53,70 +47,52 @@ export class TelemetryIngestionService {
       maxFutureSkewSeconds: this.config.telemetry.maxFutureSkewSeconds,
     });
     const inserted = await this.repository.insertReadings(accepted, receivedAt);
-    await this.health.recordActivity(gateway.id, [device.id], receivedAt, 'TELEMETRY');
+    await this.health.recordActivity(device.id, receivedAt, 'TELEMETRY');
 
     if (inserted.length > 0) {
       this.events.emit('telemetry.persisted', {
-        plantId: gateway.plantId,
-        readings: inserted.map((r) => ({ ...r, deviceId: device.id, gatewayId: gateway.id })),
+        plantId: device.plantId,
+        readings: inserted.map((r) => ({ ...r, deviceId: device.id })),
       });
     }
     const result: IngestResult = { accepted: inserted.length, duplicates: accepted.length - inserted.length, rejected };
     if (rejected.length > 0) {
-      this.logger.warn(
-        { source, gateway: gateway.code, device: device.code, messageId: payload.messageId, rejected },
-        'Telemetry readings rejected',
-      );
+      this.logger.warn({ source, device: device.code, messageId: payload.messageId, rejected }, 'Telemetry readings rejected');
     }
     return result;
   }
 
-  async ingestHeartbeat(addr: GatewayAddress, payload: HeartbeatPayload, receivedAt: Date = new Date()): Promise<void> {
-    const gateway = await this.resolveGateway(addr);
-    const connected: string[] = [];
-    const disconnected: string[] = [];
-    for (const entry of payload.devices ?? []) {
-      const device = gateway.devices.get(entry.device);
-      if (!device || !device.isActive) continue; // Unknown devices in a heartbeat are ignored, not fatal.
-      (entry.connected ? connected : disconnected).push(device.id);
-    }
-    await this.health.recordActivity(gateway.id, connected, receivedAt, 'HEARTBEAT');
-    await this.health.markDevicesOffline(disconnected, receivedAt, 'FIELD_LINK_DOWN');
+  async ingestHeartbeat(addr: DeviceAddress, payload: HeartbeatPayload, receivedAt: Date = new Date()): Promise<void> {
+    const device = await this.resolveDevice(addr);
+    await this.health.recordActivity(device.id, receivedAt, 'HEARTBEAT');
 
     const reported: Record<string, string | number> = {};
     if (payload.firmwareVersion) reported.firmwareVersion = payload.firmwareVersion;
     if (payload.uptimeSeconds !== undefined) reported.uptimeSeconds = payload.uptimeSeconds;
     if (Object.keys(reported).length > 0) {
-      await this.prisma.gateway.update({ where: { id: gateway.id }, data: { reported } });
+      await this.prisma.device.update({ where: { id: device.id }, data: { reported } });
     }
   }
 
-  async ingestStatus(addr: GatewayAddress, payload: StatusPayload, retained: boolean, receivedAt: Date = new Date()): Promise<void> {
-    const gateway = await this.resolveGateway(addr);
+  async ingestStatus(addr: DeviceAddress, payload: StatusPayload, retained: boolean, receivedAt: Date = new Date()): Promise<void> {
+    const device = await this.resolveDevice(addr);
     if (payload.state === 'offline') {
-      await this.health.markGatewayOffline(gateway.id, receivedAt, 'GATEWAY_REPORTED_OFFLINE');
+      await this.health.markDeviceOffline(device.id, receivedAt, 'DEVICE_REPORTED_OFFLINE');
     } else if (!retained) {
       // A retained "online" may be arbitrarily old; only live announcements count as activity.
-      await this.health.recordActivity(gateway.id, [], receivedAt, 'STATUS_ONLINE');
+      await this.health.recordActivity(device.id, receivedAt, 'STATUS_ONLINE');
     }
   }
 
-  /** Resolves the gateway and checks that the topic's plant matches and both are active. */
-  async resolveGateway(addr: GatewayAddress): Promise<GatewayContext> {
-    const gateway = await this.registry.get(addr.gatewayCode);
-    if (!gateway) throw new MessageRejectedError('UNKNOWN_GATEWAY', `Unknown gateway ${addr.gatewayCode}`);
-    if (gateway.plantCode !== addr.plantCode) {
-      throw new MessageRejectedError('PLANT_MISMATCH', `Gateway ${addr.gatewayCode} does not belong to plant ${addr.plantCode}`);
+  /** Resolves the device named by the topic and checks that its plant matches and that device and plant are active. */
+  async resolveDevice(addr: DeviceAddress): Promise<DeviceContext> {
+    const device = await this.registry.get(addr.deviceCode);
+    if (!device) throw new MessageRejectedError('UNKNOWN_DEVICE', `Unknown device ${addr.deviceCode}`);
+    if (device.plantCode !== addr.plantCode) {
+      throw new MessageRejectedError('PLANT_MISMATCH', `Device ${addr.deviceCode} does not belong to plant ${addr.plantCode}`);
     }
-    if (!gateway.plantActive) throw new MessageRejectedError('INACTIVE_PLANT', `Plant ${addr.plantCode} is inactive`);
-    if (!gateway.isActive) throw new MessageRejectedError('INACTIVE_GATEWAY', `Gateway ${addr.gatewayCode} is inactive`);
-    return gateway;
-  }
-
-  private resolveDevice(gateway: GatewayContext, deviceCode: string): DeviceContext {
-    const device = gateway.devices.get(deviceCode);
-    if (!device) throw new MessageRejectedError('UNKNOWN_DEVICE', `Device ${deviceCode} is not registered on gateway ${gateway.code}`);
-    if (!device.isActive) throw new MessageRejectedError('INACTIVE_DEVICE', `Device ${deviceCode} is inactive`);
+    if (!device.plantActive) throw new MessageRejectedError('INACTIVE_PLANT', `Plant ${addr.plantCode} is inactive`);
+    if (!device.isActive) throw new MessageRejectedError('INACTIVE_DEVICE', `Device ${addr.deviceCode} is inactive`);
     return device;
   }
 }

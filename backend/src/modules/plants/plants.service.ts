@@ -13,7 +13,7 @@ import { PlantAssignmentService } from '../users/plant-assignment.service.js';
 import type { AuthenticatedUser } from '../auth/authenticated-user.js';
 
 const plantInclude = {
-  _count: { select: { gateways: true, devices: true, assignments: true } },
+  _count: { select: { devices: true, assignments: true } },
 } satisfies Prisma.PlantInclude;
 
 type PlantRow = Prisma.PlantGetPayload<{ include: typeof plantInclude }>;
@@ -29,7 +29,7 @@ function toPlantDto(p: PlantRow): PlantDto {
     isActive: p.isActive,
     createdAt: p.createdAt.toISOString(),
     updatedAt: p.updatedAt.toISOString(),
-    counts: { gateways: p._count.gateways, devices: p._count.devices, users: p._count.assignments },
+    counts: { devices: p._count.devices, users: p._count.assignments },
   };
 }
 
@@ -114,7 +114,7 @@ export class PlantsService {
           tx,
         );
       });
-      this.events.emit('config.changed', { entity: 'PLANT', id, plantId: id, gatewayId: null });
+      this.events.emit('config.changed', { entity: 'PLANT', id, plantId: id, deviceId: null });
     }
     return this.get(actor, id);
   }

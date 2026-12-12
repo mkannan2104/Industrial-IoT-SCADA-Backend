@@ -30,7 +30,7 @@ export function RealtimeBridge() {
         missedEvents = true;
       } else if (status === 'connected' && missedEvents) {
         missedEvents = false;
-        for (const queryKey of [['telemetry', 'latest'], ['dashboard'], qk.devices.root, qk.gateways.root, ['connectivity']]) {
+        for (const queryKey of [['telemetry', 'latest'], ['dashboard'], qk.devices.root, ['connectivity']]) {
           void qc.invalidateQueries({ queryKey });
         }
       }
@@ -40,11 +40,6 @@ export function RealtimeBridge() {
   useRealtimeEvent('device:status', () => {
     void qc.invalidateQueries({ queryKey: qk.devices.root });
     void qc.invalidateQueries({ queryKey: ['telemetry', 'latest'] });
-    void qc.invalidateQueries({ queryKey: ['connectivity'] });
-    void qc.invalidateQueries({ queryKey: ['dashboard'] });
-  });
-  useRealtimeEvent('gateway:status', () => {
-    void qc.invalidateQueries({ queryKey: qk.gateways.root });
     void qc.invalidateQueries({ queryKey: ['connectivity'] });
     void qc.invalidateQueries({ queryKey: ['dashboard'] });
   });

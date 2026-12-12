@@ -24,14 +24,14 @@ export class ConnectionTestsController {
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({
     summary:
-      'Ask the gateway to test the connection to a device (saved device, or unsaved settings). Runs on the gateway; progress arrives via GET or the connection-test:update socket event.',
+      "Ask the device's agent to test the connection to a saved device. Runs on the device; progress arrives via GET or the connection-test:update socket event.",
   })
   async start(@CurrentUser() user: AuthenticatedUser, @Body({ schema: startConnectionTestSchema }) body: StartConnectionTestInput, @ReqMeta() meta: RequestMeta) {
     return { data: await this.tests.start(body, user, meta) };
   }
 
   @Get()
-  @ApiOperation({ summary: 'Recent connection tests, newest first (filter by device or gateway)' })
+  @ApiOperation({ summary: 'Recent connection tests, newest first (filter by device)' })
   async list(@CurrentUser() user: AuthenticatedUser, @Query({ schema: listConnectionTestsQuerySchema }) q: ListConnectionTestsQuery) {
     return { data: await this.tests.list(user, q) };
   }

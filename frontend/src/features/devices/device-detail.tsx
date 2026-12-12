@@ -3,11 +3,12 @@
 import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useState } from 'react';
-import { ChartLine, Pencil, PlugZap, Plus } from 'lucide-react';
-import { describeProtocolConfig, type ConnectionTestDto, type DeviceDto, type LatestReadingDto, type TagDto } from '@industrix/contracts';
+import { ChartLine, KeyRound, Pencil, PlugZap, Plus } from 'lucide-react';
+import { describeProtocolConfig, type ConnectionTestDto, type DeviceCredentials, type DeviceDto, type DeviceWithCredentials, type LatestReadingDto, type TagDto } from '@industrix/contracts';
 import { PageContainer, PageHeader } from '@/components/layout/page';
 import { Button, buttonClasses } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { DescriptionList } from '@/components/ui/description-list';
 import { EmptyState, ErrorState, LoadingState, NotFound } from '@/components/ui/states';
 import { StatusBadge } from '@/components/ui/status-badge';
@@ -24,11 +25,14 @@ import { TestTargetPicker, useTestTarget } from '../diagnostics/test-target';
 import { useConnectionTestRunner } from '../diagnostics/use-connection-test';
 import { ActivationButton } from '../shared/activation-button';
 import { ConnectivityEvents } from '../shared/connectivity-events';
+import { useMutationToast } from '../shared/use-mutation-toast';
 import { DEVICE_TYPE_LABELS, PROTOCOL_LABELS } from '../shared/labels';
 import { LastSeen } from '../shared/last-seen';
 import { TagFormModal } from '../tags/tag-form';
 import { TagsTable } from '../tags/tags-table';
 import { LatestValuesGrid } from '../telemetry/latest-values';
+import { CredentialsDialog } from './credentials-dialog';
+import { DeviceConfigCard } from './device-config-card';
 import { DeviceFormModal } from './device-form';
 import { PROTOCOL_HELP, describeFields } from './protocol-fields';
 
@@ -51,7 +55,7 @@ function DeviceTags({ device, canManage }: { device: DeviceDto; canManage: boole
         showDevice={false}
         canManage={canManage}
         onEdit={setEditing}
-        empty={<EmptyState title="No tags defined" description="Define a tag for every value this device's gateway publishes." />}
+        empty={<EmptyState title="No tags defined" description="Define a tag for every value this device publishes." />}
       />
       {canManage && (
         <>
@@ -68,7 +72,7 @@ function DeviceLatest({ deviceId }: { deviceId: string }) {
   const q = useQuery({ queryKey: qk.latest(params), queryFn: ({ signal }) => api.get<LatestReadingDto[]>('/telemetry/latest', params, signal) });
   if (q.isError) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />;
   if (!q.data) return <LoadingState label="Loading latest values" />;
-  if (q.data.length === 0) return <EmptyState title="No active tags" description="Latest values appear once tags are defined and the gateway reports them." />;
+  if (q.data.length === 0) return <EmptyState title="No active tags" description="Latest values appear once tags are defined and the device reports them." />;
   return <LatestValuesGrid readings={q.data} />;
 }
 
@@ -103,7 +107,7 @@ export function DeviceConnection({ device, canTest }: { device: DeviceDto; canTe
       </Card>
       <Card
         title="Connection tests"
-        description="Run by the gateway with read-only requests to check that it can reach this device."
+        description="Run through the device's agent with read-only requests to check that it can reach the equipment."
         className="lg:col-span-2"
         bodyClassName="p-0"
       >
@@ -119,7 +123,7 @@ export function DeviceConnection({ device, canTest }: { device: DeviceDto; canTe
         open={open}
         onOpenChange={setOpen}
         runner={runner}
-        context={{ gateway: device.gateway.code, protocol: device.protocol, config: device.protocolConfig, device: device.code, target: targetLabel }}
+        context={{ protocol: device.protocol, config: device.protocolConfig, device: device.code, target: targetLabel }}
       />
     </div>
   );
@@ -128,8 +132,18 @@ export function DeviceConnection({ device, canTest }: { device: DeviceDto; canTe
 export function DeviceDetail({ id }: { id: string }) {
   const canManage = useCan('devices:manage');
   const [editing, setEditing] = useState(false);
+  const [confirmRotate, setConfirmRotate] = useState(false);
+  const [issued, setIssued] = useState<DeviceCredentials | null>(null);
   const q = useQuery({ queryKey: qk.devices.detail(id), queryFn: ({ signal }) => api.get<DeviceDto>(`/devices/${id}`, undefined, signal) });
   usePlantRooms(q.data ? [q.data.plant.id] : []);
+  const rotate = useMutationToast({
+    mutationFn: () => api.post<DeviceWithCredentials>(`/devices/${id}/rotate-credentials`),
+    invalidate: [qk.devices.root],
+    success: 'Credentials rotated. The previous password no longer works.',
+    errorTitle: 'Could not rotate credentials',
+    // The result carries the new password: drop it from the mutation cache once it is handed to the dialog.
+    secretResult: true,
+  });
 
   if (q.isError) {
     if (q.error instanceof ApiError && (q.error.status === 404 || q.error.status === 403)) {
@@ -139,6 +153,7 @@ export function DeviceDetail({ id }: { id: string }) {
   }
   if (!q.data) return <PageContainer><LoadingState label="Loading device" /></PageContainer>;
   const d = q.data;
+  const metadata = Object.entries(d.metadata).sort(([a], [b]) => a.localeCompare(b));
 
   return (
     <PageContainer>
@@ -148,11 +163,12 @@ export function DeviceDetail({ id }: { id: string }) {
         meta={<><StatusBadge kind="connectivity" value={d.status} /><StatusBadge kind="active" value={d.isActive} /></>}
         actions={
           <>
-            <Link href={`/monitoring?plantId=${d.plant.id}&deviceId=${d.id}`} className={buttonClasses()}>
+            <Link href={`/?plantId=${d.plant.id}&deviceId=${d.id}`} className={buttonClasses()}>
               <ChartLine className="size-3.5" aria-hidden /> Monitor
             </Link>
             {canManage && <Button icon={<Pencil className="size-3.5" />} onClick={() => setEditing(true)}>Edit</Button>}
-            {canManage && <ActivationButton resource="devices" id={d.id} isActive={d.isActive} name={d.name} invalidate={[qk.devices.root, qk.gateways.root, ['telemetry'], ['dashboard']]} />}
+            {canManage && <Button icon={<KeyRound className="size-3.5" />} onClick={() => setConfirmRotate(true)}>Rotate credentials</Button>}
+            {canManage && <ActivationButton resource="devices" id={d.id} isActive={d.isActive} name={d.name} invalidate={[qk.devices.root, ['telemetry'], ['dashboard']]} />}
           </>
         }
       />
@@ -165,7 +181,8 @@ export function DeviceDetail({ id }: { id: string }) {
                 { label: 'Connectivity', value: <StatusBadge kind="connectivity" value={d.status} /> },
                 { label: 'Last seen', value: <LastSeen at={d.lastSeenAt} /> },
                 { label: 'Status since', value: formatDateTime(d.statusChangedAt) },
-                { label: 'Offline after', value: `${formatDuration(d.effectiveOfflineTimeoutSeconds)}${d.offlineTimeoutSeconds == null ? ' (default)' : ''}` },
+                { label: 'Offline after', value: `${formatDuration(d.effectiveOfflineTimeoutSeconds)}${d.offlineTimeoutSeconds == null ? ' (platform default)' : ''}` },
+                { label: 'Credentials issued', value: formatDateTime(d.credentialsIssuedAt) },
               ]}
             />
           </Card>
@@ -175,16 +192,17 @@ export function DeviceDetail({ id }: { id: string }) {
                 { label: 'Code', value: <span className="font-mono">{d.code}</span> },
                 { label: 'Type', value: DEVICE_TYPE_LABELS[d.type] },
                 { label: 'Protocol', value: PROTOCOL_LABELS[d.protocol] },
-                { label: 'Gateway', value: <Link className="text-accent hover:underline" href={`/gateways/${d.gateway.id}`}>{d.gateway.code} — {d.gateway.name}</Link> },
                 { label: 'Plant', value: <Link className="text-accent hover:underline" href={`/plants/${d.plant.id}`}>{d.plant.name}</Link> },
                 { label: 'Manufacturer', value: d.manufacturer ?? '—' },
                 { label: 'Model', value: d.model ?? '—' },
                 { label: 'Serial number', value: d.serialNumber ?? '—' },
                 { label: 'Description', value: d.description ?? '—' },
+                ...metadata.map(([k, v]) => ({ label: k, value: <span className="font-mono text-sm break-all">{v}</span> })),
               ]}
             />
           </Card>
         </div>
+        <DeviceConfigCard deviceId={d.id} />
         <DeviceConnection device={d} canTest={canManage} />
         <Card title="Latest values" description="Snapshot plus live updates. Values turn stale after three missed polls or when the device goes offline.">
           <DeviceLatest deviceId={d.id} />
@@ -198,7 +216,25 @@ export function DeviceDetail({ id }: { id: string }) {
           />
         </Card>
       </div>
-      {canManage && <DeviceFormModal open={editing} onOpenChange={setEditing} device={d} />}
+      {canManage && (
+        <>
+          <DeviceFormModal open={editing} onOpenChange={setEditing} device={d} />
+          <ConfirmDialog
+            open={confirmRotate}
+            onOpenChange={setConfirmRotate}
+            title={`Rotate credentials for ${d.name}?`}
+            description="A new password is generated and the current one stops working immediately. The device stays disconnected until its agent is configured with the new password."
+            confirmLabel="Rotate credentials"
+            tone="danger"
+            onConfirm={async () => {
+              const r = await rotate.mutateAsync(undefined);
+              rotate.reset();
+              setIssued(r.credentials);
+            }}
+          />
+        </>
+      )}
+      <CredentialsDialog credentials={issued} device={d} onClose={() => setIssued(null)} />
     </PageContainer>
   );
 }

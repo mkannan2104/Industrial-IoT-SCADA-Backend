@@ -29,7 +29,6 @@ export type HistoryQuery = z.infer<typeof historyQuerySchema>;
 export const latestQuerySchema = z.object({
   plantId: z.uuid().optional(),
   deviceId: z.uuid().optional(),
-  gatewayId: z.uuid().optional(),
 });
 export type LatestQuery = z.infer<typeof latestQuerySchema>;
 
@@ -77,7 +76,6 @@ export interface LatestReadingDto {
   alarmHigh: number | null;
   staleAfterMs: number;
   device: { id: string; code: string; name: string; status: ConnectivityStatus };
-  gatewayId: string;
   plantId: string;
   /** Null when the tag has never reported. */
   value: number | null;

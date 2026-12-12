@@ -10,7 +10,6 @@ import { PlantAccessService } from '../access/plant-access.service.js';
 
 const querySchema = z.object({
   plantId: z.uuid().optional(),
-  gatewayId: z.uuid().optional(),
   deviceId: z.uuid().optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(25),
@@ -27,13 +26,11 @@ export class ConnectivityController {
   ) {}
 
   @Get()
-  @ApiOperation({ summary: 'Online/offline transitions of gateways and devices, newest first' })
+  @ApiOperation({ summary: 'Online/offline transitions of devices, newest first' })
   async list(@CurrentUser() user: AuthenticatedUser, @Query({ schema: querySchema }) q: Query): Promise<Paginated<ConnectivityEventDto>> {
     const where = {
       plantId: this.access.scope(user, q.plantId),
-      gatewayId: q.gatewayId,
       deviceId: q.deviceId,
-      ...(q.gatewayId && !q.deviceId ? { entityType: 'GATEWAY' as const } : {}),
     };
     const [rows, total] = await this.prisma.$transaction([
       this.prisma.connectivityEvent.findMany({ where, orderBy: { occurredAt: 'desc' }, ...pageArgs(q) }),
@@ -43,7 +40,7 @@ export class ConnectivityController {
       rows.map((r) => ({
         id: r.id,
         entityType: r.entityType,
-        entityId: r.deviceId ?? r.gatewayId,
+        entityId: r.deviceId,
         fromStatus: r.fromStatus,
         toStatus: r.toStatus,
         reason: r.reason,

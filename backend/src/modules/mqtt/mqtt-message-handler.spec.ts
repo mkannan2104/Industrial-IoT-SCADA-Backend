@@ -39,9 +39,9 @@ describe('MqttMessageHandler', () => {
   it('routes connection-test events from the diagnostics response topic', async () => {
     const { tests, handler } = setup();
     const event = { requestId, type: 'step', ts: '2026-12-10T10:00:00Z', step: { key: 'serial.open', label: 'Open serial port', status: 'passed' } };
-    await handler.handle(msg('industrix/v1/PA/GW-1/diagnostics/response', event));
+    await handler.handle(msg('industrix/v1/PA/EM-1/diagnostics/response', event));
     expect(tests.handleEvent).toHaveBeenCalledWith(
-      { plantCode: 'PA', gatewayCode: 'GW-1' },
+      { plantCode: 'PA', deviceCode: 'EM-1' },
       expect.objectContaining({ requestId, type: 'step' }),
       new Date('2026-12-10T10:00:00Z'),
     );
@@ -49,35 +49,42 @@ describe('MqttMessageHandler', () => {
 
   it('rejects malformed connection-test events and never accepts the request topic', async () => {
     const { tests, handler } = setup();
-    expect(await rejectionCode(handler.handle(msg('industrix/v1/PA/GW-1/diagnostics/response', { requestId, type: 'nope' })))).toBe('SCHEMA_VIOLATION');
-    expect(await rejectionCode(handler.handle(msg('industrix/v1/PA/GW-1/diagnostics/request', { requestId })))).toBe('INVALID_TOPIC');
+    expect(await rejectionCode(handler.handle(msg('industrix/v1/PA/EM-1/diagnostics/response', { requestId, type: 'nope' })))).toBe('SCHEMA_VIOLATION');
+    expect(await rejectionCode(handler.handle(msg('industrix/v1/PA/EM-1/diagnostics/request', { requestId })))).toBe('INVALID_TOPIC');
     expect(tests.handleEvent).not.toHaveBeenCalled();
   });
 
-  it('routes telemetry with the device from the topic', async () => {
+  it('routes telemetry to the device named in the topic', async () => {
     const { ingestion, handler } = setup();
-    await handler.handle(msg('industrix/v1/PA/GW-1/EM-1/telemetry', { ts: '2026-12-10T10:00:00Z', readings: [{ tag: 'voltage', value: 1 }] }));
+    await handler.handle(msg('industrix/v1/PA/EM-1/telemetry', { ts: '2026-12-10T10:00:00Z', readings: [{ tag: 'voltage', value: 1 }] }));
     expect(ingestion.ingestTelemetry).toHaveBeenCalledWith(
-      { plantCode: 'PA', gatewayCode: 'GW-1', deviceCode: 'EM-1' },
+      { plantCode: 'PA', deviceCode: 'EM-1' },
       expect.objectContaining({ readings: [{ tag: 'voltage', value: 1, quality: 'GOOD' }] }),
       'mqtt',
       expect.any(Date),
     );
   });
 
+  it('rejects topics that still carry a gateway level or a downlink topic', async () => {
+    const { ingestion, handler } = setup();
+    expect(await rejectionCode(handler.handle(msg('industrix/v1/PA/GW-1/EM-1/telemetry', { ts: '2026-12-10T10:00:00Z', readings: [{ tag: 'v', value: 1 }] })))).toBe('INVALID_TOPIC');
+    expect(await rejectionCode(handler.handle(msg('industrix/v1/PA/EM-1/config', { version: 'a'.repeat(16) })))).toBe('INVALID_TOPIC');
+    expect(ingestion.ingestTelemetry).not.toHaveBeenCalled();
+  });
+
   it('passes the retain flag of status messages', async () => {
     const { ingestion, handler } = setup();
-    await handler.handle(msg('industrix/v1/PA/GW-1/status', { state: 'online' }, true));
-    expect(ingestion.ingestStatus).toHaveBeenCalledWith({ plantCode: 'PA', gatewayCode: 'GW-1' }, { state: 'online' }, true, expect.any(Date));
+    await handler.handle(msg('industrix/v1/PA/EM-1/status', { state: 'online' }, true));
+    expect(ingestion.ingestStatus).toHaveBeenCalledWith({ plantCode: 'PA', deviceCode: 'EM-1' }, { state: 'online' }, true, expect.any(Date));
   });
 
   it('rejects malformed messages permanently', async () => {
     const { ingestion, handler } = setup();
     expect(await rejectionCode(handler.handle(msg('foo/bar', {})))).toBe('INVALID_TOPIC');
-    expect(await rejectionCode(handler.handle(msg('industrix/v1/PA/GW-1/heartbeat', '{not json')))).toBe('INVALID_JSON');
-    expect(await rejectionCode(handler.handle(msg('industrix/v1/PA/GW-1/heartbeat', { ts: 'yesterday' })))).toBe('SCHEMA_VIOLATION');
+    expect(await rejectionCode(handler.handle(msg('industrix/v1/PA/EM-1/heartbeat', '{not json')))).toBe('INVALID_JSON');
+    expect(await rejectionCode(handler.handle(msg('industrix/v1/PA/EM-1/heartbeat', { ts: 'yesterday' })))).toBe('SCHEMA_VIOLATION');
     expect(
-      await rejectionCode(handler.handle(msg('industrix/v1/PA/GW-1/EM-1/telemetry', 'x'.repeat(MAX_MQTT_PAYLOAD_BYTES + 1)))),
+      await rejectionCode(handler.handle(msg('industrix/v1/PA/EM-1/telemetry', 'x'.repeat(MAX_MQTT_PAYLOAD_BYTES + 1)))),
     ).toBe('PAYLOAD_TOO_LARGE');
     expect(ingestion.ingestTelemetry).not.toHaveBeenCalled();
     expect(ingestion.ingestHeartbeat).not.toHaveBeenCalled();

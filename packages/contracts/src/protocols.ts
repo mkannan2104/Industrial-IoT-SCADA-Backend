@@ -2,9 +2,9 @@ import { z } from 'zod';
 import type { DeviceProtocol } from './enums.js';
 
 /**
- * Field-protocol settings the edge gateway uses to reach a device. One strict schema per protocol: unknown
+ * Field-protocol settings the device's agent uses to reach the equipment. One strict schema per protocol: unknown
  * keys are rejected and defaults are applied, so stored configuration is always complete and well-formed.
- * Secrets (e.g. OPC UA user passwords) are never part of this configuration; they stay on the gateway.
+ * Secrets (e.g. OPC UA user passwords) are never part of this configuration; they stay with the device's agent.
  */
 
 export const MODBUS_BAUD_RATES = [1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200] as const;
@@ -22,7 +22,7 @@ export type OpcUaSecurityPolicy = (typeof OPCUA_SECURITY_POLICIES)[number];
 const HOSTNAME = /^(?=.{1,253}$)([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$/;
 const IPV4 = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
 
-/** IPv4 address or DNS host name as seen from the gateway. */
+/** IPv4 address or DNS host name as seen from the device's agent. */
 const required = (label: string) => ({
   error: (issue: { input?: unknown }) => (issue.input === undefined ? `${label} is required` : undefined),
 });
@@ -54,7 +54,7 @@ export const modbusTcpConfigSchema = z
   .strict();
 export type ModbusTcpConfig = z.infer<typeof modbusTcpConfigSchema>;
 
-/** Serial device on the gateway: /dev/ttyUSB0, /dev/ttyS1, /dev/serial/by-id/…, or COM3 on Windows gateways. */
+/** Serial device on the machine running the device's agent: /dev/ttyUSB0, /dev/ttyS1, /dev/serial/by-id/…, or COM3 on Windows. */
 export const SERIAL_PORT_PATTERN = /^(\/dev\/[A-Za-z0-9._:/-]{1,120}|COM[1-9]\d{0,2})$/;
 
 export const modbusRtuConfigSchema = z
@@ -102,7 +102,7 @@ export const opcUaConfigSchema = z
     securityMode: z.enum(OPCUA_SECURITY_MODES).default('None'),
     securityPolicy: z.enum(OPCUA_SECURITY_POLICIES).default('None'),
     authentication: z.enum(OPCUA_AUTH_MODES).default('anonymous'),
-    /** Only the user name is stored; the password is configured on the gateway. */
+    /** Only the user name is stored; the password is configured with the device's agent. */
     username: z.string().trim().max(120).optional(),
     timeoutMs: timeoutMs(5000),
   })
@@ -121,12 +121,41 @@ export const opcUaConfigSchema = z
   });
 export type OpcUaConfig = z.infer<typeof opcUaConfigSchema>;
 
-/** Devices that publish through the gateway's own MQTT session need no field settings. */
+/**
+ * RS-232 is a point-to-point serial link. The registers are read with Modbus RTU framing, so the line settings
+ * are the same as RS-485.
+ */
+export const rs232ConfigSchema = modbusRtuConfigSchema;
+export type Rs232Config = ModbusRtuConfig;
+
+/** Equipment on the plant Ethernet read with Modbus registers over a TCP socket (port is explicit, unit ID as for Modbus TCP). */
+export const ethernetConfigSchema = z
+  .object({
+    host: deviceHostSchema,
+    port: z
+      .union([z.number(), z.string().trim().min(1)], required('Port'))
+      .transform((v) => Number(v))
+      .pipe(
+        z
+          .number({ message: 'Port must be a number' })
+          .int('Port must be a whole number')
+          .min(1, 'Port must be between 1 and 65535')
+          .max(65_535, 'Port must be between 1 and 65535'),
+      ),
+    unitId: int(0, 255, 'Unit ID').default(1),
+    timeoutMs: timeoutMs(1000),
+  })
+  .strict();
+export type EthernetConfig = z.infer<typeof ethernetConfigSchema>;
+
+/** Devices that publish through their own MQTT session need no field settings. */
 export const mqttDeviceConfigSchema = z.object({}).strict();
 
 export const protocolConfigSchemas = {
   MODBUS_TCP: modbusTcpConfigSchema,
   MODBUS_RTU: modbusRtuConfigSchema,
+  RS232: rs232ConfigSchema,
+  ETHERNET: ethernetConfigSchema,
   OPC_UA: opcUaConfigSchema,
   MQTT: mqttDeviceConfigSchema,
 } as const satisfies Record<DeviceProtocol, z.ZodType>;
@@ -173,14 +202,17 @@ export function describeProtocolConfig(protocol: DeviceProtocol, config: Protoco
   switch (protocol) {
     case 'MODBUS_TCP':
       return `${String(c.host)}:${String(c.port)} · unit ${String(c.unitId)}`;
-    case 'MODBUS_RTU': {
+    case 'MODBUS_RTU':
+    case 'RS232': {
       const parity = String(c.parity).charAt(0).toUpperCase();
       return `${String(c.serialPort)} · ${String(c.baudRate)} ${String(c.dataBits)}${parity}${String(c.stopBits)} · slave ${String(c.slaveId)}`;
     }
+    case 'ETHERNET':
+      return `${String(c.host)}:${String(c.port)} · unit ${String(c.unitId)}`;
     case 'OPC_UA':
       return `${String(c.endpointUrl)} · ${String(c.securityMode)}`;
     case 'MQTT':
-      return 'Publishes through the gateway';
+      return 'Publishes through its own MQTT session';
     default:
       return protocol satisfies never;
   }

@@ -17,7 +17,6 @@ const reading: LatestReadingDto = {
   alarmHigh: 260,
   staleAfterMs: 15_000,
   device: { id: 'd1', code: 'EM-01', name: 'Meter', status: 'ONLINE' },
-  gatewayId: 'g1',
   plantId: 'p1',
   value: 230,
   quality: 'GOOD',

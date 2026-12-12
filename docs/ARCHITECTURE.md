@@ -1,6 +1,6 @@
 # Architecture
 
-INDUSTRIX is a **monitoring-only** Industrial IoT platform: edge gateways publish field data over MQTT; the platform
+INDUSTRIX is a **monitoring-only** Industrial IoT platform: each device publishes its field data over MQTT; the platform
 validates, stores and visualises it. It never writes to PLCs or other equipment.
 
 ## System overview
@@ -8,17 +8,17 @@ validates, stores and visualises it. It never writes to PLCs or other equipment.
 ```mermaid
 flowchart LR
   subgraph OT["OT network (plant floor)"]
-    PLC["PLCs / energy meters / sensors"] -- "Modbus, OPC UA… (read only)" --> GW["Edge gateway<br/>(per-gateway MQTT credentials)"]
+    PLC["PLCs / energy meters / sensors"] -- "Modbus, OPC UA… (read only)" --> GW["Device agent<br/>(per-device MQTT credentials)"]
   end
 
   subgraph DMZ["Platform"]
-    MQ["Mosquitto 2.1<br/>dynamic security, per-gateway ACL"]
+    MQ["Mosquitto 2.1<br/>dynamic security, per-device ACL"]
     subgraph BE["Backend: NestJS modular monolith"]
       ING["MQTT ingestion<br/>(persistent session, QoS 1)"]
       TEL["Telemetry<br/>validate, dedupe, persist"]
       HEALTH["Device health<br/>online/offline, sweep"]
       BUS(("Domain event bus"))
-      RT["Realtime gateway<br/>Socket.IO /realtime"]
+      RT["Realtime<br/>Socket.IO /realtime"]
       API["REST API /api/v1<br/>auth, RBAC, config, queries"]
       PROV["Broker provisioning<br/>(dynsec admin)"]
     end
@@ -41,8 +41,8 @@ flowchart LR
 
 | Component | Technology | Responsibility |
 |---|---|---|
-| Edge gateway | customer hardware | Polls field devices, publishes telemetry, heartbeat and status |
-| Broker | Mosquitto 2.1 + dynamic security | Authenticates each gateway; ACL limits it to its own topic prefix |
+| Device agent | customer software, on or next to the device | Reads the equipment (Modbus, OPC UA, serial, TCP), publishes telemetry, heartbeat and status as the device's own MQTT client |
+| Broker | Mosquitto 2.1 + dynamic security | Authenticates each device; ACL limits it to its own topic prefix |
 | Backend | NestJS 12 (ESM), Prisma 7, mqtt.js 5, Socket.IO 4 | REST API, ingestion, device health, realtime fan-out, audit |
 | Database | PostgreSQL 17 + TimescaleDB | Configuration, users, audit; telemetry in a hypertable |
 | Console | Next.js 16 (App Router), React Query, Recharts | Operations UI; server-side proxy for `/api` so the refresh cookie is first-party |
@@ -57,15 +57,15 @@ consumers.
 |---|---|---|
 | `auth` | login, refresh-token rotation, guards (`JwtAuthGuard`, `RolesGuard`) | — |
 | `access` | `PlantAccessService`: plant scope of the caller, applied in every query | — |
-| `users`, `plants`, `gateways`, `devices`, `tags` | configuration CRUD, validation, audit | publish `config.changed` |
-| `broker` | gateway accounts/roles in Mosquitto via `$CONTROL/dynamic-security/v1` | — |
-| `telemetry` | ingestion pipeline, gateway registry cache, latest/history queries, HTTP ingest | publishes `telemetry.persisted`; consumes `config.changed` (cache invalidation) |
+| `users`, `plants`, `devices`, `tags` | configuration CRUD, validation, audit | publish `config.changed` |
+| `broker` | device accounts/roles in Mosquitto via `$CONTROL/dynamic-security/v1` | — |
+| `telemetry` | ingestion pipeline, device registry cache, latest/history queries, HTTP ingest | publishes `telemetry.persisted`; consumes `config.changed` (cache invalidation) |
 | `mqtt` | broker subscription, message handling, retry/ack policy | — |
 | `device-health` | status transitions, offline sweep, connectivity history | publishes `connectivity.changed` |
-| `realtime` | Socket.IO gateway, per-plant rooms, coalesced telemetry broadcast | consumes `telemetry.persisted`, `connectivity.changed`, `config.changed` |
+| `realtime` | Socket.IO server, per-plant rooms, coalesced telemetry broadcast | consumes `telemetry.persisted`, `connectivity.changed`, `config.changed` |
 | `dashboard` | fleet and plant summaries | — |
-| `gateway-config` | builds the configuration a gateway polls (devices, settings, tag sources), content-hash version, retained MQTT notice on change | consumes `config.changed` |
-| `connection-tests` | gateway-executed connection tests: request publish, progress from `diagnostics/response`, deadlines | publishes `connection-test.updated` (consumed by `realtime`) |
+| `device-config` | builds the configuration a device's agent polls (settings, tag sources), content-hash version, retained MQTT notice on change | consumes `config.changed` |
+| `connection-tests` | device-executed connection tests: request publish, progress from `diagnostics/response`, deadlines | publishes `connection-test.updated` (consumed by `realtime`) |
 | `audit` | append-only audit records (written in the same transaction as the change) | — |
 | `health` | liveness/readiness | — |
 
@@ -77,7 +77,7 @@ Prisma, pagination, event bus) and the cross-cutting contract (DTOs, Zod schemas
 
 ```mermaid
 sequenceDiagram
-  participant GW as Gateway
+  participant GW as Device agent
   participant MQ as Mosquitto
   participant ING as MqttIngestionService
   participant TEL as TelemetryIngestionService
@@ -87,7 +87,7 @@ sequenceDiagram
   GW->>MQ: PUBLISH QoS1 …/EM-001/telemetry
   MQ->>ING: deliver (persistent session)
   ING->>TEL: topic + payload (one message at a time)
-  TEL->>TEL: size, JSON, schema, gateway/plant/device checks (cached registry)
+  TEL->>TEL: size, JSON, schema, plant/device checks (cached registry)
   TEL->>TEL: per reading: tag known/active, type, range, timestamp window
   TEL->>DB: INSERT … ON CONFLICT (tag_id, time) DO NOTHING + latest-value upsert (one transaction)
   TEL->>H: recordActivity (atomic conditional UPDATE → transitions)
@@ -118,16 +118,13 @@ erDiagram
   PLANT ||--o{ PLANT_ASSIGNMENT : ""
   USER ||--o{ REFRESH_TOKEN : "sessions (hashed)"
   USER |o--o{ AUDIT_LOG : "actor"
-  PLANT ||--o{ GATEWAY : ""
-  GATEWAY ||--o{ DEVICE : ""
-  PLANT ||--o{ DEVICE : "denormalised plant_id"
+  PLANT ||--o{ DEVICE : ""
   DEVICE ||--o{ TAG : ""
   PLANT ||--o{ TAG : "denormalised plant_id"
   TAG ||--o{ TELEMETRY_READING : "hypertable"
   TAG ||--o| TAG_LATEST_VALUE : ""
   PLANT ||--o{ CONNECTIVITY_EVENT : ""
-  GATEWAY ||--o{ CONNECTION_TEST : "runs"
-  DEVICE |o--o{ CONNECTION_TEST : "null for unsaved settings"
+  DEVICE ||--o{ CONNECTION_TEST : "runs"
   USER |o--o{ CONNECTION_TEST : "requested by"
 
   USER {
@@ -151,30 +148,23 @@ erDiagram
     text timezone
     bool is_active
   }
-  GATEWAY {
+  DEVICE {
     uuid id PK
     text code UK "MQTT username"
     uuid plant_id FK
     char64 secret_hash "SHA-256, never returned"
+    enum type "PLC | ENERGY_METER | SENSOR"
+    enum protocol "MODBUS_RTU (RS-485) | RS232 | MODBUS_TCP | ETHERNET | OPC_UA | MQTT"
+    jsonb protocol_config
     enum status
     timestamptz last_seen_at
     int offline_timeout_seconds
     jsonb metadata
     jsonb reported "firmware, uptime"
   }
-  DEVICE {
-    uuid id PK
-    uuid gateway_id FK "composite FK (gateway_id, plant_id)"
-    text code "unique per gateway"
-    enum type "PLC | ENERGY_METER | SENSOR"
-    enum protocol
-    jsonb protocol_config
-    enum status
-  }
   CONNECTION_TEST {
     uuid id PK
-    uuid gateway_id FK "composite FK (gateway_id, plant_id)"
-    uuid device_id FK "nullable"
+    uuid device_id FK "composite FK (device_id, plant_id)"
     enum status "PENDING | RUNNING | SUCCEEDED | FAILED | TIMED_OUT"
     jsonb config "settings tested"
     jsonb steps
@@ -207,7 +197,7 @@ erDiagram
   }
   CONNECTIVITY_EVENT {
     uuid id PK
-    enum entity_type "GATEWAY | DEVICE"
+    enum entity_type "DEVICE"
     enum from_status
     enum to_status
     text reason
@@ -225,7 +215,7 @@ erDiagram
 ```
 
 Integrity rules enforced by the database (migration `20261210071900_timescale_and_constraints`): composite foreign
-keys keep `plant_id` consistent along gateway → device → tag (so plant scoping can filter on one column), CHECK
+keys keep `plant_id` consistent along plant → device → tag (so plant scoping can filter on one column), CHECK
 constraints on code formats, lower-case e-mails, timeout and polling ranges, ordered limits and finite values.
 `telemetry_readings` is a TimescaleDB hypertable (1-day chunks); on plain PostgreSQL the migration falls back to a
 regular table with the same keys, and history queries use `date_bin` so they work on both.
@@ -236,7 +226,7 @@ regular table with the same keys, and history queries use `date_bin` so they wor
 |---|---|
 | Modular monolith | One deployable keeps transactions simple at MVP scale; module boundaries and the event bus allow extraction later |
 | No Redis / queue | MQTT persistent sessions already provide durable buffering and backpressure; single-instance realtime needs no adapter. Revisit for horizontal scaling (see [LIMITATIONS.md](LIMITATIONS.md)) |
-| Mosquitto dynamic security | Per-gateway credentials and ACLs managed by the backend without restarts or files |
+| Mosquitto dynamic security | Per-device credentials and ACLs managed by the backend without restarts or files |
 | Readings stored as `float8` with quality | One narrow hypertable for all tag types (booleans as 0/1) keeps queries and compression simple |
 | Refresh token in httpOnly cookie via same-origin proxy | Access token lives only in memory; the refresh token is unreadable by scripts and SameSite=Strict |
 | Vitest instead of Jest | NestJS 12 is ESM-only; Jest's ESM support is experimental. Vitest is the Nest 12 default |

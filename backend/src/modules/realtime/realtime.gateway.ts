@@ -154,16 +154,13 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayDisconnect, OnMo
   private onConnectivity(e: DomainEvents['connectivity.changed']): void {
     const base = {
       plantId: e.plantId,
-      gatewayId: e.gatewayId,
       status: e.to,
       previousStatus: e.from,
       lastSeenAt: e.lastSeenAt?.toISOString() ?? null,
       changedAt: e.changedAt.toISOString(),
       reason: e.reason,
     };
-    const room = this.nsp.to(plantRoom(e.plantId));
-    if (e.entityType === 'DEVICE' && e.deviceId) room.emit(ServerEvents.DeviceStatus, { ...base, deviceId: e.deviceId });
-    else room.emit(ServerEvents.GatewayStatus, base);
+    this.nsp.to(plantRoom(e.plantId)).emit(ServerEvents.DeviceStatus, { ...base, deviceId: e.deviceId });
     this.scheduleSummary(e.plantId);
   }
 

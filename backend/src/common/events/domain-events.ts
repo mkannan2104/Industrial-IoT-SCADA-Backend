@@ -4,7 +4,6 @@ import type { ConnectionTestDto, ConnectivityStatus, DataQuality } from '@indust
 export interface PersistedReading {
   tagId: string;
   deviceId: string;
-  gatewayId: string;
   time: Date;
   value: number;
   quality: DataQuality;
@@ -14,12 +13,10 @@ export interface PersistedReading {
 export interface DomainEvents {
   /** Readings committed to the database (duplicates excluded). */
   'telemetry.persisted': { plantId: string; readings: PersistedReading[] };
-  /** A gateway or device changed connectivity state (already committed). */
+  /** A device changed connectivity state (already committed). */
   'connectivity.changed': {
-    entityType: 'GATEWAY' | 'DEVICE';
     plantId: string;
-    gatewayId: string;
-    deviceId: string | null;
+    deviceId: string;
     from: ConnectivityStatus;
     to: ConnectivityStatus;
     lastSeenAt: Date | null;
@@ -28,10 +25,11 @@ export interface DomainEvents {
   };
   /** Configuration that affects ingestion or summaries changed. */
   'config.changed': {
-    entity: 'PLANT' | 'GATEWAY' | 'DEVICE' | 'TAG';
+    entity: 'PLANT' | 'DEVICE' | 'TAG';
     id: string;
     plantId: string;
-    gatewayId: string | null;
+    /** The device whose configuration changed; null when the whole plant is affected. */
+    deviceId: string | null;
   };
   /** A connection test changed state (already committed); carries the full run. */
   'connection-test.updated': ConnectionTestDto;

@@ -8,12 +8,11 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { api } from '@/lib/api';
 import { useMutationToast } from './use-mutation-toast';
 
-export type ActivatableResource = 'plants' | 'gateways' | 'devices' | 'tags' | 'users';
+export type ActivatableResource = 'plants' | 'devices' | 'tags' | 'users';
 
 const CONSEQUENCES: Record<ActivatableResource, string> = {
-  plants: 'Telemetry from its gateways is rejected and operators lose access. History is kept.',
-  gateways: 'Its broker account is disabled and disconnected; telemetry is rejected. History is kept.',
-  devices: 'Telemetry for this device is rejected. History is kept.',
+  plants: 'Telemetry from its devices is rejected and operators lose access. History is kept.',
+  devices: 'Its broker account is disabled and disconnected; telemetry for this device is rejected. History is kept.',
   tags: 'Readings for this tag are rejected. History is kept.',
   users: 'The user is signed out of every session and cannot sign in.',
 };

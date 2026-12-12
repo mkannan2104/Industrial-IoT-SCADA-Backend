@@ -12,17 +12,12 @@ export const qk = {
     detail: (id: string) => ['plants', 'detail', id] as const,
     users: (id: string) => ['plants', 'users', id] as const,
   },
-  gateways: {
-    root: ['gateways'] as const,
-    list: (p?: Params) => ['gateways', 'list', p ?? {}] as const,
-    detail: (id: string) => ['gateways', 'detail', id] as const,
-    /** Under the gateways root: device, tag and gateway changes that invalidate it refresh the configuration too. */
-    config: (id: string) => ['gateways', 'config', id] as const,
-  },
   devices: {
     root: ['devices'] as const,
     list: (p?: Params) => ['devices', 'list', p ?? {}] as const,
     detail: (id: string) => ['devices', 'detail', id] as const,
+    /** Under the devices root: device and tag changes that invalidate it refresh the configuration too. */
+    config: (id: string) => ['devices', 'config', id] as const,
   },
   tags: {
     root: ['tags'] as const,

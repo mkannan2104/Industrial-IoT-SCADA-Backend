@@ -128,7 +128,6 @@ export type UpdateTagInput = z.infer<typeof updateTagSchema>;
 export const TAG_SORT_FIELDS = ['key', 'name', 'createdAt'] as const;
 export const listTagsQuerySchema = paginationQuerySchema.extend({
   plantId: z.uuid().optional(),
-  gatewayId: z.uuid().optional(),
   deviceId: z.uuid().optional(),
   dataType: z.enum(TAG_DATA_TYPES).optional(),
   isActive: queryBoolean.optional(),
@@ -158,7 +157,6 @@ export interface TagDto {
   /** A value older than this is shown as stale. */
   staleAfterMs: number;
   device: { id: string; code: string; name: string; protocol: DeviceProtocol };
-  gateway: { id: string; code: string };
   plant: { id: string; code: string; name: string };
   createdAt: string;
   updatedAt: string;

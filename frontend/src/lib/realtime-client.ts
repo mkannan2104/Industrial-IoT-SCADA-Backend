@@ -7,7 +7,6 @@ import {
   type ConnectionTestDto,
   type DashboardSummaryEvent,
   type DeviceStatusEvent,
-  type GatewayStatusEvent,
   type RoomAck,
   type ServerToClientEvents,
 } from '@industrix/contracts';
@@ -18,7 +17,6 @@ export type RealtimeStatus = 'idle' | 'connecting' | 'connected' | 'disconnected
 
 interface Handlers {
   'device:status': (e: DeviceStatusEvent) => void;
-  'gateway:status': (e: GatewayStatusEvent) => void;
   'dashboard:summary': (e: DashboardSummaryEvent) => void;
   'connection-test:update': (e: ConnectionTestDto) => void;
 }
@@ -40,7 +38,6 @@ export class RealtimeClient {
   private readonly rooms = new Map<string, number>();
   private readonly handlers: { [K in HandlerName]: Set<Handlers[K]> } = {
     'device:status': new Set(),
-    'gateway:status': new Set(),
     'dashboard:summary': new Set(),
     'connection-test:update': new Set(),
   };
@@ -88,7 +85,6 @@ export class RealtimeClient {
     socket.on(ServerEvents.AuthExpired, () => void this.recover());
     socket.on(ServerEvents.TelemetryUpdate, (e) => this.live.apply(e));
     socket.on(ServerEvents.DeviceStatus, (e) => this.dispatch('device:status', e));
-    socket.on(ServerEvents.GatewayStatus, (e) => this.dispatch('gateway:status', e));
     socket.on(ServerEvents.DashboardSummary, (e) => this.dispatch('dashboard:summary', e));
     socket.on(ServerEvents.ConnectionTest, (e) => this.dispatch('connection-test:update', e));
     this.socket = socket;

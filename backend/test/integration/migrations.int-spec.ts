@@ -35,24 +35,30 @@ describe('migrations on a clean database', () => {
     ).rejects.toThrow(/users_email_lowercase/);
   });
 
-  it('keeps a device in the same plant as its gateway (composite foreign key)', async () => {
+  it('keeps a tag in the same plant as its device (composite foreign key) and device codes globally unique', async () => {
     const p1 = (await db.query(`INSERT INTO plants (id, code, name, updated_at) VALUES (gen_random_uuid(), 'MIG-P1', 'p1', now()) RETURNING id`)).rows[0].id;
     const p2 = (await db.query(`INSERT INTO plants (id, code, name, updated_at) VALUES (gen_random_uuid(), 'MIG-P2', 'p2', now()) RETURNING id`)).rows[0].id;
-    const gw = (
-      await db.query(
-        `INSERT INTO gateways (id, plant_id, code, name, secret_hash, credentials_issued_at, updated_at)
-         VALUES (gen_random_uuid(), $1, 'MIG-GW', 'gw', repeat('a', 64), now(), now()) RETURNING id`,
-        [p1],
-      )
-    ).rows[0].id;
+    const insertDevice = (plantId: string) =>
+      db.query(
+        `INSERT INTO devices (id, plant_id, code, name, type, protocol, secret_hash, credentials_issued_at, updated_at)
+         VALUES (gen_random_uuid(), $1, 'MIG-D', 'd', 'SENSOR', 'MQTT', repeat('a', 64), now(), now()) RETURNING id`,
+        [plantId],
+      );
+    const device = (await insertDevice(p1)).rows[0].id;
+    await expect(insertDevice(p2)).rejects.toThrow(/devices_code_key/);
     await expect(
       db.query(
-        `INSERT INTO devices (id, gateway_id, plant_id, code, name, type, protocol, updated_at)
-         VALUES (gen_random_uuid(), $1, $2, 'MIG-D', 'd', 'SENSOR', 'MQTT', now())`,
-        [gw, p2],
+        `INSERT INTO tags (id, device_id, plant_id, key, name, data_type, polling_interval_ms, updated_at)
+         VALUES (gen_random_uuid(), $1, $2, 'mig-tag', 't', 'FLOAT', 1000, now())`,
+        [device, p2],
       ),
     ).rejects.toThrow(/foreign key/);
-    await db.query('DELETE FROM gateways WHERE id = $1', [gw]);
+    await db.query('DELETE FROM devices WHERE id = $1', [device]);
     await db.query('DELETE FROM plants WHERE id = ANY($1::uuid[])', [[p1, p2]]);
+  });
+
+  it('knows no gateways any more', async () => {
+    const { rows } = await db.query<{ table_name: string }>(`SELECT table_name FROM information_schema.tables WHERE table_name = 'gateways'`);
+    expect(rows).toEqual([]);
   });
 });

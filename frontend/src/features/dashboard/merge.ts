@@ -21,7 +21,6 @@ export function mergePlantSummary(dto: DashboardSummaryDto, s: PlantSummary): Da
   return {
     ...dto,
     perPlant,
-    gateways: sum(perPlant.map((p) => p.gateways)),
     devices: sum(perPlant.map((p) => p.devices)),
     activeTags: perPlant.reduce((n, p) => n + p.activeTags, 0),
   };

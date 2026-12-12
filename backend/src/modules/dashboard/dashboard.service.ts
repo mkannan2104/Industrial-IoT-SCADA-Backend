@@ -23,8 +23,7 @@ export class DashboardService {
 
   async plantSummaries(plantIds: string[] | undefined): Promise<Map<string, PlantSummary>> {
     const plantFilter = plantIds ? { in: plantIds } : undefined;
-    const [gateways, devices, tags] = await Promise.all([
-      this.prisma.gateway.groupBy({ by: ['plantId', 'status'], where: { isActive: true, plantId: plantFilter }, _count: { _all: true } }),
+    const [devices, tags] = await Promise.all([
       this.prisma.device.groupBy({ by: ['plantId', 'status'], where: { isActive: true, plantId: plantFilter }, _count: { _all: true } }),
       this.prisma.tag.groupBy({ by: ['plantId'], where: { isActive: true, device: { isActive: true }, plantId: plantFilter }, _count: { _all: true } }),
     ]);
@@ -33,13 +32,12 @@ export class DashboardService {
     const get = (plantId: string) => {
       let s = result.get(plantId);
       if (!s) {
-        s = { plantId, gateways: emptyCounts(), devices: emptyCounts(), activeTags: 0, generatedAt };
+        s = { plantId, devices: emptyCounts(), activeTags: 0, generatedAt };
         result.set(plantId, s);
       }
       return s;
     };
     for (const id of plantIds ?? []) get(id);
-    for (const g of gateways) addCount(get(g.plantId).gateways, g.status, g._count._all);
     for (const d of devices) addCount(get(d.plantId).devices, d.status, d._count._all);
     for (const t of tags) get(t.plantId).activeTags = t._count._all;
     return result;
@@ -59,12 +57,10 @@ export class DashboardService {
     const activePlants = plants.filter((p) => p.isActive);
     const summaries = await this.plantSummaries(activePlants.map((p) => p.id));
 
-    const gateways = emptyCounts();
     const devices = emptyCounts();
     let activeTags = 0;
     for (const s of summaries.values()) {
       for (const k of ['total', 'online', 'offline', 'unknown'] as const) {
-        gateways[k] += s.gateways[k];
         devices[k] += s.devices[k];
       }
       activeTags += s.activeTags;
@@ -88,13 +84,10 @@ export class DashboardService {
       orderBy: { occurredAt: 'desc' },
       take: 10,
     });
-    const gatewayNames = new Map(
-      (await this.prisma.gateway.findMany({ where: { id: { in: events.map((e) => e.gatewayId) } }, select: { id: true, code: true, name: true } })).map((g) => [g.id, g]),
-    );
     const deviceNames = new Map(
       (
         await this.prisma.device.findMany({
-          where: { id: { in: events.flatMap((e) => (e.deviceId ? [e.deviceId] : [])) } },
+          where: { id: { in: events.map((e) => e.deviceId) } },
           select: { id: true, code: true, name: true },
         })
       ).map((d) => [d.id, d]),
@@ -102,18 +95,17 @@ export class DashboardService {
 
     return {
       plants: { total: plants.length, active: activePlants.length },
-      gateways,
       devices,
       activeTags,
       readingsLastHour: Number(readings?.count ?? 0),
       lastReadingAt: lastReading?._max.time?.toISOString() ?? null,
       perPlant: activePlants.map((p) => ({ ...summaries.get(p.id)!, code: p.code, name: p.name })),
       recentConnectivityEvents: events.map((e) => {
-        const named = e.deviceId ? deviceNames.get(e.deviceId) : gatewayNames.get(e.gatewayId);
+        const named = deviceNames.get(e.deviceId);
         return {
           id: e.id,
           entityType: e.entityType,
-          entityId: e.deviceId ?? e.gatewayId,
+          entityId: e.deviceId,
           fromStatus: e.fromStatus,
           toStatus: e.toStatus,
           reason: e.reason,

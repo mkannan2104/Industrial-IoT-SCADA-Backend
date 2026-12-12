@@ -19,12 +19,10 @@ import { TROUBLESHOOTING, errorDescription } from './troubleshooting';
 import { useLiveConnectionTest, type ConnectionTestRunner } from './use-connection-test';
 
 export interface ConnectionTestContext {
-  /** Gateway code (or label) shown until the run itself is known. */
-  gateway: string;
   protocol: DeviceProtocol;
   config: ProtocolConfig;
-  /** Device code; null when testing unsaved settings. */
-  device: string | null;
+  /** Device code, shown until the run itself is known. */
+  device: string;
   /** What the test reads, as selected, until the run reports its own description. */
   target?: string;
 }
@@ -89,7 +87,7 @@ function FailureDetails({ error }: { error: NonNullable<ConnectionTestDto['error
       {known && known !== error.message && <p className="text-sm text-text-muted">{known}.</p>}
       {error.hint && (
         <p className="text-sm text-text">
-          <span className="font-medium">Gateway hint: </span>
+          <span className="font-medium">Agent hint: </span>
           {error.hint}
         </p>
       )}
@@ -102,13 +100,13 @@ function RunBanner({ test }: { test: ConnectionTestDto }) {
   switch (test.status) {
     case 'PENDING':
       return (
-        <Banner tone="neutral" icon={<Clock className="size-4 text-text-subtle" aria-hidden />} title={`Waiting for gateway ${test.gateway.code} to accept the test`}>
+        <Banner tone="neutral" icon={<Clock className="size-4 text-text-subtle" aria-hidden />} title={`Waiting for the agent of ${test.device.code} to accept the test`}>
           <Elapsed test={test} />
         </Banner>
       );
     case 'RUNNING':
       return (
-        <Banner tone="neutral" icon={<Loader2 className="size-4 animate-spin text-accent" aria-hidden />} title={`Running on gateway ${test.gateway.code}`}>
+        <Banner tone="neutral" icon={<Loader2 className="size-4 animate-spin text-accent" aria-hidden />} title={`Running on the agent of ${test.device.code}`}>
           <Elapsed test={test} />
         </Banner>
       );
@@ -146,11 +144,11 @@ function RunBanner({ test }: { test: ConnectionTestDto }) {
       );
     case 'TIMED_OUT':
       return (
-        <Banner tone="warn" icon={<Clock className="size-4 text-warn" aria-hidden />} title="No answer from the gateway">
+        <Banner tone="warn" icon={<Clock className="size-4 text-warn" aria-hidden />} title="No answer from the device agent">
           <p className="text-sm text-text">
             {test.acceptedAt
-              ? `The gateway accepted the test but did not report a result before the deadline (${formatTime(test.expiresAt)}).`
-              : `The gateway did not acknowledge the request before the deadline (${formatTime(test.expiresAt)}). It may be offline, or its firmware may not support connection tests.`}
+              ? `The device agent accepted the test but did not report a result before the deadline (${formatTime(test.expiresAt)}).`
+              : `The device agent did not acknowledge the request before the deadline (${formatTime(test.expiresAt)}). The device may be offline, or its agent may not support connection tests.`}
           </p>
           {test.error && <FailureDetails error={test.error} />}
         </Banner>
@@ -202,18 +200,18 @@ function runningTestId(err: ApiError): string | null {
 function StartError({ error, protocol, onShowRunning }: { error: unknown; protocol: DeviceProtocol; onShowRunning: (id: string) => void }) {
   const icon = <AlertTriangle className="size-4 text-offline" aria-hidden />;
   if (error instanceof ApiError) {
-    if (error.code === 'GATEWAY_OFFLINE') {
+    if (error.code === 'DEVICE_OFFLINE') {
       return (
-        <Banner tone="danger" icon={icon} title="Gateway is offline">
-          <p className="text-sm text-text">Connection tests run on the gateway, so it must be online. Check the gateway power, network and broker connection, then try again.</p>
+        <Banner tone="danger" icon={icon} title="Device is offline">
+          <p className="text-sm text-text">Connection tests run through the device&apos;s agent, so it must be online. Start the device agent with the credentials shown when the device was created (rotate the credentials if they are lost), check the agent&apos;s network and broker connection, then try again.</p>
         </Banner>
       );
     }
     if (error.code === 'TEST_IN_PROGRESS') {
       const id = runningTestId(error);
       return (
-        <Banner tone="warn" icon={<Clock className="size-4 text-warn" aria-hidden />} title="A test is already running on this gateway">
-          <p className="text-sm text-text">The gateway runs one test at a time. Wait for it to finish, then run again.</p>
+        <Banner tone="warn" icon={<Clock className="size-4 text-warn" aria-hidden />} title="A test is already running on this device">
+          <p className="text-sm text-text">The device agent runs one test at a time. Wait for it to finish, then run again.</p>
           {id && (
             <div>
               <Button size="sm" onClick={() => onShowRunning(id)}>Show running test</Button>
@@ -225,7 +223,7 @@ function StartError({ error, protocol, onShowRunning }: { error: unknown; protoc
     if (error.code === 'BROKER_UNAVAILABLE') {
       return (
         <Banner tone="danger" icon={icon} title="Broker unavailable">
-          <p className="text-sm text-text">The platform could not reach the MQTT broker to send the request to the gateway. Try again shortly.</p>
+          <p className="text-sm text-text">The platform could not reach the MQTT broker to send the request to the device agent. Try again shortly.</p>
         </Banner>
       );
     }
@@ -245,7 +243,7 @@ function StartError({ error, protocol, onShowRunning }: { error: unknown; protoc
     if (error.status === 404) {
       return (
         <Banner tone="danger" icon={icon} title="Not found">
-          <p className="text-sm text-text">The device or gateway no longer exists, or you no longer have access to its plant.</p>
+          <p className="text-sm text-text">The device no longer exists, or you no longer have access to its plant.</p>
         </Banner>
       );
     }
@@ -260,15 +258,14 @@ function StartError({ error, protocol, onShowRunning }: { error: unknown; protoc
 function RunContext({ test, context }: { test: ConnectionTestDto | undefined; context: ConnectionTestContext }) {
   const protocol = test?.protocol ?? context.protocol;
   const config = test?.config ?? context.config;
-  const device = test ? (test.device?.code ?? null) : context.device;
+  const device = test ? test.device.code : context.device;
   const target = test?.target ?? context.target;
   return (
     <div className="flex flex-col gap-3">
       <DescriptionList
         columns={2}
         items={[
-          { label: 'Gateway', value: <span className="font-mono">{test?.gateway.code ?? context.gateway}</span> },
-          { label: 'Device', value: device ? <span className="font-mono">{device}</span> : 'Unsaved settings' },
+          { label: 'Device', value: <span className="font-mono">{device}</span> },
           { label: 'Protocol', value: PROTOCOL_LABELS[protocol] },
           { label: 'Settings', value: <span className="font-mono text-sm">{describeProtocolConfig(protocol, config)}</span> },
         ]}
@@ -284,8 +281,8 @@ function RunContext({ test, context }: { test: ConnectionTestDto | undefined; co
 }
 
 /**
- * Live view of a gateway-executed connection test: context, state banner and the steps as the gateway reports
- * them. Start errors (gateway offline, test in progress, …) are shown in place.
+ * Live view of a connection test executed by the device's agent: context, state banner and the steps as the agent
+ * reports them. Start errors (device offline, test in progress, …) are shown in place.
  */
 export function ConnectionTestDialog({ open, onOpenChange, runner, context }: {
   open: boolean;
@@ -300,7 +297,7 @@ export function ConnectionTestDialog({ open, onOpenChange, runner, context }: {
 
   let body: ReactNode;
   if (runner.start.isPending) {
-    body = <Banner tone="neutral" icon={<Loader2 className="size-4 animate-spin text-text-subtle" aria-hidden />} title="Sending the request to the gateway…" />;
+    body = <Banner tone="neutral" icon={<Loader2 className="size-4 animate-spin text-text-subtle" aria-hidden />} title="Sending the request to the device agent…" />;
   } else if (runner.start.isError) {
     body = <StartError error={runner.start.error} protocol={context.protocol} onShowRunning={(id) => runner.show(id)} />;
   } else if (test) {
@@ -327,7 +324,7 @@ export function ConnectionTestDialog({ open, onOpenChange, runner, context }: {
       open={open}
       onOpenChange={onOpenChange}
       title="Connection test"
-      description="Executed by the edge gateway with read-only requests; nothing is written to the device."
+      description="Executed by the device's agent with read-only requests; nothing is written to the device."
       footer={
         <>
           <Button onClick={() => onOpenChange(false)}>Close</Button>

@@ -1,6 +1,6 @@
 /**
  * Seeds local development users. Idempotent: existing users are left untouched.
- * Plants, gateways, devices and tags are created through the console or API, which
+ * Plants, devices and tags are created through the console or API, which
  * exercises the real provisioning path (including broker credentials).
  */
 import argon2 from 'argon2';

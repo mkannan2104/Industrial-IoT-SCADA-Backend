@@ -14,7 +14,7 @@ Toolchain verified locally: Node 26, npm 11, Docker 29 / Compose v5, Mosquitto 2
 | ORM | Prisma 7 (`prisma-client` generator + `@prisma/adapter-pg`) | Typed queries, reproducible SQL migrations; raw SQL migration for TimescaleDB |
 | Database | PostgreSQL 17 + TimescaleDB, `telemetry_readings` hypertable | Falls back to a plain indexed table when the extension is unavailable |
 | Telemetry key | `PRIMARY KEY (tag_id, time)` | Natural idempotency key: duplicate deliveries become `ON CONFLICT DO NOTHING` |
-| MQTT | Mosquitto 2 + dynamic-security plugin | Broker authenticates every gateway; the backend provisions a per-gateway client + ACL role |
+| MQTT | Mosquitto 2 + dynamic-security plugin | Broker authenticates every device; the backend provisions a per-device client + ACL role |
 | Delivery semantics | QoS 1, persistent session, PUBACK only after DB commit | At-least-once into PostgreSQL; duplicates removed by the primary key |
 | Backpressure | One in-flight message per subscriber; bounded retry | No unbounded in-memory queues; the broker queues (bounded by `max_queued_messages`) |
 | Realtime | Socket.IO namespace `/realtime`, JWT handshake, plant rooms | Per-plant authorization; telemetry coalesced per tag and flushed every second |
@@ -33,14 +33,14 @@ Toolchain verified locally: Node 26, npm 11, Docker 29 / Compose v5, Mosquitto 2
 - [x] Auth (login/refresh/logout/me/change password), throttling, audit of security events
 - [x] Users (admin CRUD, role + plant assignments)
 - [x] Plants
-- [x] Gateways (credential provisioning + rotation, broker sync)
+- [x] Device credentials (provisioning + rotation, broker sync)
 - [x] Devices
 - [x] Tags
 - [x] Telemetry ingestion (MQTT + protected HTTP), validation, dedupe, persistence, queries
 - [x] Device health (heartbeats, offline sweep, connectivity events)
 - [x] Dashboard summary
 - [x] Audit log
-- [x] Realtime gateway (Socket.IO)
+- [x] Realtime (Socket.IO)
 - [x] Frontend design system + all screens
 - [x] Tests: unit, integration, e2e, frontend
 - [x] Docs: README, architecture, ER, MQTT spec, socket spec, API, security, limitations

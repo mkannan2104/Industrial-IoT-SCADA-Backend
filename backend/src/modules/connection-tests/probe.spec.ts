@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { captureError } from '../../../test/support/doubles.js';
-import { describeProbe, probeForTag, probeForTarget, storedProbe } from './probe.js';
+import { connectOnly, describeProbe, probeForTag, probeForTarget, storedProbe } from './probe.js';
 
 const tag = (source: unknown, dataType: 'FLOAT' | 'BOOLEAN' = 'FLOAT') => ({ key: 'voltage', name: 'Voltage', unit: 'V', dataType, source });
 
@@ -30,6 +30,22 @@ describe('connection-test probe', () => {
     expect(describeProbe('OPC_UA', probeForTarget('OPC_UA', { nodeId: 'ns=2;s=Line1.Temp' }))).toBe('ns=2;s=Line1.Temp');
     expect(captureError(() => probeForTarget('OPC_UA', { registerType: 'holding', address: 1 }))).toMatchObject({ details: [{ path: 'target.registerType' }] });
     expect(captureError(() => probeForTarget('MODBUS_RTU', { nodeId: 'i=1' }))).toMatchObject({ details: [{ path: 'target.nodeId' }] });
+  });
+
+  it('treats RS-232 and Ethernet like Modbus and tests MQTT devices by connecting only', () => {
+    const probe = probeForTag('RS232', tag({ registerType: 'holding', address: 5, format: 'uint16' }));
+    expect(probe?.modbus).toMatchObject({ functionCode: 3, address: 5, quantity: 1 });
+    expect(describeProbe('RS232', probeForTarget('RS232', { registerType: 'input', address: 30 }))).toBe('Input register 30');
+    expect(connectOnly('ETHERNET')).toBe(false);
+    expect(connectOnly('MQTT')).toBe(true);
+    expect(connectOnly('MODBUS_RTU')).toBe(false);
+    expect(probeForTag('ETHERNET', tag({ field: 'v' }))).toBeNull();
+    const eth = probeForTag('ETHERNET', tag({ registerType: 'input', address: 12, format: 'uint16', scale: 0.1 }));
+    expect(eth?.modbus).toMatchObject({ functionCode: 4, address: 12, quantity: 1 });
+    expect(eth && describeProbe('ETHERNET', eth)).toBe('Tag voltage · Input register 12 · uint16 · × 0.1');
+    expect(describeProbe('ETHERNET', probeForTarget('ETHERNET', undefined))).toBe('Holding register 0');
+    expect(describeProbe('ETHERNET', probeForTarget('ETHERNET', { registerType: 'coil', address: 4 }))).toBe('Coil 4');
+    expect(captureError(() => probeForTarget('ETHERNET', { nodeId: 'i=1' }))).toMatchObject({ details: [{ path: 'target.nodeId' }] });
   });
 
   it('reads rows stored before probes existed as the default probe', () => {

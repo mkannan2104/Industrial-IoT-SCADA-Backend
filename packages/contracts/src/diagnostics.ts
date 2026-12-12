@@ -7,14 +7,14 @@ import type { ProtocolConfig } from './protocols.js';
 import { MODBUS_REGISTER_TYPES, MODBUS_VALUE_FORMATS, MODBUS_WORD_ORDERS, OPCUA_NODE_ID_PATTERN } from './tag-sources.js';
 
 /**
- * Connection tests ("diagnostics") are executed BY THE EDGE GATEWAY, because only the gateway can reach the field
- * network (RS-485 bus, plant LAN). The platform sends a read-only test request over MQTT and the gateway streams
+ * Connection tests ("diagnostics") are executed BY THE DEVICE'S AGENT, because only the agent can reach the equipment
+ * (serial line, plant LAN). The platform sends a read-only test request over MQTT and the agent streams
  * progress and a final result back.
  *
- *   industrix/v1/{plant}/{gateway}/diagnostics/request    platform → gateway (QoS 1). The gateway may only subscribe here.
- *   industrix/v1/{plant}/{gateway}/diagnostics/response   gateway → platform (QoS 1): accepted / step / result events
+ *   industrix/v1/{plant}/{device}/diagnostics/request    platform → device agent (QoS 1). The device may only subscribe here.
+ *   industrix/v1/{plant}/{device}/diagnostics/response   device agent → platform (QoS 1): accepted / step / result events
  *
- * Safety: a request can only describe read operations (the probe schema has no write variants). A gateway must
+ * Safety: a request can only describe read operations (the probe schema has no write variants). An agent must
  * refuse anything else and must never write to a device while testing.
  */
 
@@ -26,22 +26,22 @@ export const DIAGNOSTIC_STEP_STATUSES = ['running', 'passed', 'failed', 'skipped
 export type DiagnosticStepStatus = (typeof DIAGNOSTIC_STEP_STATUSES)[number];
 
 /**
- * Well-known failure codes reported by gateways (others are accepted and shown verbatim).
+ * Well-known failure codes reported by device agents (others are accepted and shown verbatim).
  * The console maps them to troubleshooting guidance.
  */
 export const DIAGNOSTIC_ERROR_CODES = {
   CONFIG_INVALID: 'Protocol settings are incomplete or invalid',
-  PROTOCOL_UNSUPPORTED: 'The gateway does not support this protocol or test',
-  REQUEST_EXPIRED: 'The request reached the gateway after its deadline',
-  GATEWAY_BUSY: 'The gateway is already running a test',
-  SERIAL_PORT_NOT_FOUND: 'Serial port does not exist on the gateway',
+  PROTOCOL_UNSUPPORTED: 'The device agent does not support this protocol or test',
+  REQUEST_EXPIRED: 'The request reached the device agent after its deadline',
+  DEVICE_BUSY: 'The device agent is already running a test',
+  SERIAL_PORT_NOT_FOUND: 'Serial port does not exist on the agent machine',
   SERIAL_PORT_BUSY: 'Serial port is in use by another process',
-  SERIAL_PORT_ACCESS_DENIED: 'Gateway has no permission to open the serial port',
+  SERIAL_PORT_ACCESS_DENIED: 'The agent has no permission to open the serial port',
   SERIAL_CONFIG_FAILED: 'Serial line settings were rejected by the port driver',
   RS485_NO_RESPONSE: 'No reply from the slave on the RS-485 bus',
   RS485_CRC_ERROR: 'Corrupted frames on the RS-485 bus (CRC errors)',
   RS485_WRONG_SLAVE: 'Reply came from a different slave address',
-  HOST_UNREACHABLE: 'Device host is unreachable from the gateway',
+  HOST_UNREACHABLE: 'Device host is unreachable from the device agent',
   DNS_FAILURE: 'Device host name could not be resolved',
   TCP_CONNECT_REFUSED: 'Device refused the TCP connection',
   TCP_TIMEOUT: 'TCP connection or response timed out',
@@ -57,7 +57,7 @@ export type DiagnosticErrorCode = keyof typeof DIAGNOSTIC_ERROR_CODES;
 /**
  * Read-only probe: one Modbus read (FC01/02/03/04, at most 4 registers or bits) or one OPC UA variable read
  * (default: ServerStatus.State). When the probe targets a tag, `tag` and the Modbus decoding settings let the
- * gateway report the engineering value ("voltage = 231.2 V") instead of raw registers.
+ * agent report the engineering value ("voltage = 231.2 V") instead of raw registers.
  */
 export const diagnosticProbeSchema = z.object({
   modbus: z
@@ -86,14 +86,13 @@ export const diagnosticProbeSchema = z.object({
 });
 export type DiagnosticProbe = z.infer<typeof diagnosticProbeSchema>;
 
-/** Platform → gateway. */
+/** Platform → device agent. */
 export const diagnosticRequestSchema = z.object({
   requestId: z.uuid(),
   issuedAt: isoTimestampSchema,
-  /** The gateway must not start the test after this time. */
+  /** The agent must not start the test after this time. */
   expiresAt: isoTimestampSchema,
-  /** Device code when testing a saved device; absent when validating settings before the device is saved. */
-  device: codeSchema.optional(),
+  device: codeSchema,
   protocol: z.enum(DEVICE_PROTOCOLS),
   config: protocolConfigSchema,
   probe: diagnosticProbeSchema,
@@ -103,7 +102,7 @@ export type DiagnosticRequest = z.infer<typeof diagnosticRequestSchema>;
 const stepKey = z.string().trim().regex(/^[a-z][a-z0-9_.-]{0,47}$/, 'Step keys are lower-case identifiers');
 const shortText = (max: number) => z.string().trim().max(max);
 
-/** Gateway → platform. */
+/** Device agent → platform. */
 export const diagnosticEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('accepted'), requestId: z.uuid(), ts: isoTimestampSchema }),
   z.object({
@@ -153,23 +152,12 @@ export const connectionTestTargetSchema = z.union([
 ]);
 export type ConnectionTestTarget = z.infer<typeof connectionTestTargetSchema>;
 
-/** API: start a connection test. Either a saved device, or unsaved settings on a gateway (test before save). */
-export const startConnectionTestSchema = z.union([
-  z.object({ deviceId: z.uuid(), target: connectionTestTargetSchema.optional() }).strict(),
-  z
-    .object({
-      gatewayId: z.uuid('Select a gateway'),
-      protocol: z.enum(DEVICE_PROTOCOLS),
-      protocolConfig: protocolConfigSchema,
-      target: connectionTestTargetSchema.optional(),
-    })
-    .strict(),
-]);
+/** API: start a connection test of a saved device. */
+export const startConnectionTestSchema = z.object({ deviceId: z.uuid(), target: connectionTestTargetSchema.optional() }).strict();
 export type StartConnectionTestInput = z.infer<typeof startConnectionTestSchema>;
 
 export const listConnectionTestsQuerySchema = z.object({
   deviceId: z.uuid().optional(),
-  gatewayId: z.uuid().optional(),
   limit: z.coerce.number().int().min(1).max(50).default(10),
 });
 export type ListConnectionTestsQuery = z.infer<typeof listConnectionTestsQuerySchema>;
@@ -186,9 +174,7 @@ export interface DiagnosticStepDto {
 export interface ConnectionTestDto {
   id: string;
   plantId: string;
-  gateway: { id: string; code: string };
-  /** Null for tests of unsaved settings. */
-  device: { id: string; code: string } | null;
+  device: { id: string; code: string };
   protocol: DeviceProtocol;
   config: ProtocolConfig;
   /** What the test reads, e.g. "Tag voltage · Holding register 0 · uint16 · × 0.1" or "ServerStatus.State (ns=0;i=2259)". */

@@ -18,9 +18,9 @@ export const dynsecResponsesSchema = z.object({
 
 export type DynsecResponse = z.infer<typeof dynsecResponsesSchema>['responses'][number];
 
-export const gatewayRoleName = (gatewayCode: string) => `industrix-gateway-${gatewayCode}`;
+export const deviceRoleName = (deviceCode: string) => `industrix-device-${deviceCode}`;
 
-/** Role of the backend service account that allows it to send connection-test requests to gateways. */
+/** Role of the backend service account that allows it to send connection-test requests and configuration notices to devices. */
 export const SERVICE_ROLE = 'industrix-service';
 
 export interface DynsecAcl {

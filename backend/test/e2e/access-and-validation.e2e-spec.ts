@@ -22,8 +22,8 @@ describe('access control and validation (e2e)', () => {
     await resetData(t.prisma);
     await createUser(t, { ...ADMIN, role: 'ADMIN' });
     admin = (await login(t, ADMIN.email, ADMIN.password)).token;
-    a = await createTopology(t, admin, { plant: 'PLANT-A', gateway: 'GW-A1', device: 'METER-A1' });
-    b = await createTopology(t, admin, { plant: 'PLANT-B', gateway: 'GW-B1', device: 'METER-B1' });
+    a = await createTopology(t, admin, { plant: 'PLANT-A', device: 'METER-A1' });
+    b = await createTopology(t, admin, { plant: 'PLANT-B', device: 'METER-B1' });
     await createUser(t, { ...OPERATOR, role: 'OPERATOR', plantIds: [a.plant.id] });
     operator = (await login(t, OPERATOR.email, OPERATOR.password)).token;
   });
@@ -32,8 +32,8 @@ describe('access control and validation (e2e)', () => {
   });
 
   describe('operator plant isolation', () => {
-    it('lists only assigned plants, gateways, devices and tags', async () => {
-      for (const path of ['plants', 'gateways', 'devices', 'tags']) {
+    it('lists only assigned plants, devices and tags', async () => {
+      for (const path of ['plants', 'devices', 'tags']) {
         const res = await t.http().get(`/api/v1/${path}`).set(bearer(operator)).expect(200);
         // Plants are scoped by their own id; every other resource embeds its plant.
         const plantIds = new Set(res.body.data.map((r: { plant?: { id: string }; id: string }) => (path === 'plants' ? r.id : r.plant?.id)));
@@ -43,7 +43,7 @@ describe('access control and validation (e2e)', () => {
 
     it('hides out-of-scope resources as 404 and refuses explicit out-of-scope filters with 403', async () => {
       await t.http().get(`/api/v1/plants/${b.plant.id}`).set(bearer(operator)).expect(404);
-      await t.http().get(`/api/v1/gateways/${b.gateway.gateway.id}`).set(bearer(operator)).expect(404);
+      await t.http().get(`/api/v1/devices/${b.device.id}/config`).set(bearer(operator)).expect(404);
       await t.http().get(`/api/v1/devices/${b.device.id}`).set(bearer(operator)).expect(404);
       await t.http().get(`/api/v1/tags/${b.tags.voltage!.id}`).set(bearer(operator)).expect(404);
       const forbidden = await t.http().get(`/api/v1/devices?plantId=${b.plant.id}`).set(bearer(operator)).expect(403);
@@ -64,8 +64,8 @@ describe('access control and validation (e2e)', () => {
       const requests = {
         'POST /plants': () => t.http().post('/api/v1/plants').send({ code: 'PLANT-X', name: 'X' }),
         'PATCH /plants/:id': () => t.http().patch(`/api/v1/plants/${a.plant.id}`).send({ name: 'Renamed' }),
-        'POST /gateways': () => t.http().post('/api/v1/gateways').send({ plantId: a.plant.id, code: 'GW-X', name: 'X' }),
-        'POST /gateways/:id/rotate-credentials': () => t.http().post(`/api/v1/gateways/${a.gateway.gateway.id}/rotate-credentials`),
+        'POST /devices': () => t.http().post('/api/v1/devices').send({ plantId: a.plant.id, code: 'DEV-X', name: 'X', type: 'SENSOR', protocol: 'MQTT' }),
+        'POST /devices/:id/rotate-credentials': () => t.http().post(`/api/v1/devices/${a.device.id}/rotate-credentials`),
         'POST /devices/:id/deactivate': () => t.http().post(`/api/v1/devices/${a.device.id}/deactivate`),
         'POST /tags': () => t.http().post('/api/v1/tags').send({}),
         'GET /users': () => t.http().get('/api/v1/users'),
@@ -124,27 +124,28 @@ describe('access control and validation (e2e)', () => {
     });
   });
 
-  describe('gateway credentials', () => {
+  describe('device credentials', () => {
     it('returns the secret once and never again', async () => {
-      expect(a.gateway.credentials.password.length).toBeGreaterThanOrEqual(32);
-      const fetched = await t.http().get(`/api/v1/gateways/${a.gateway.gateway.id}`).set(bearer(admin)).expect(200);
-      const listed = await t.http().get('/api/v1/gateways').set(bearer(admin)).expect(200);
+      expect(a.device.credentials.password.length).toBeGreaterThanOrEqual(32);
+      const fetched = await t.http().get(`/api/v1/devices/${a.device.id}`).set(bearer(admin)).expect(200);
+      const listed = await t.http().get('/api/v1/devices').set(bearer(admin)).expect(200);
+      const config = await t.http().get(`/api/v1/devices/${a.device.id}/config`).set(bearer(admin)).expect(200);
       const audits = await t.http().get('/api/v1/audit-logs?pageSize=100').set(bearer(admin)).expect(200);
-      for (const body of [fetched.body, listed.body, audits.body]) {
+      for (const body of [fetched.body, listed.body, config.body, audits.body]) {
         const text = JSON.stringify(body);
-        expect(text).not.toContain(a.gateway.credentials.password);
+        expect(text).not.toContain(a.device.credentials.password);
         expect(text).not.toMatch(/secretHash/);
       }
     });
   });
 
   describe('HTTP ingestion', () => {
-    it('accepts readings with gateway Basic auth and stores them', async () => {
+    it('accepts readings with device Basic auth and stores them', async () => {
       const res = await t
         .http()
         .post('/api/v1/ingest/telemetry')
-        .set(basic(a.gateway.credentials.username, a.gateway.credentials.password))
-        .send({ device: a.device.code, messageId: 'http-1', ts: new Date().toISOString(), readings: [{ tag: 'voltage', value: 231.4 }] })
+        .set(basic(a.device.credentials.username, a.device.credentials.password))
+        .send({ messageId: 'http-1', ts: new Date().toISOString(), readings: [{ tag: 'voltage', value: 231.4 }] })
         .expect(200);
       expect(res.body.data).toMatchObject({ accepted: 1 });
       const latest = await t.http().get(`/api/v1/telemetry/latest?deviceId=${a.device.id}`).set(bearer(operator)).expect(200);
@@ -152,28 +153,50 @@ describe('access control and validation (e2e)', () => {
     });
 
     it('rejects wrong credentials and user tokens', async () => {
-      const body = { device: a.device.code, messageId: 'http-2', ts: new Date().toISOString(), readings: [{ tag: 'voltage', value: 230 }] };
-      await t.http().post('/api/v1/ingest/telemetry').set(basic(a.gateway.credentials.username, 'wrong-secret')).send(body).expect(401);
+      const body = { messageId: 'http-2', ts: new Date().toISOString(), readings: [{ tag: 'voltage', value: 230 }] };
+      await t.http().post('/api/v1/ingest/telemetry').set(basic(a.device.credentials.username, 'wrong-secret')).send(body).expect(401);
       await t.http().post('/api/v1/ingest/telemetry').set(bearer(admin)).send(body).expect(401);
+      await t.http().post('/api/v1/ingest/telemetry').set(basic('NO-SUCH-DEVICE', 'whatever')).send(body).expect(401);
     });
 
-    it('cannot write to a device of another gateway', async () => {
+    it('writes only to the authenticated device, never to another one', async () => {
+      // The body has no device field: a device named in the payload is ignored and cannot redirect the readings.
+      await t
+        .http()
+        .post('/api/v1/ingest/telemetry')
+        .set(basic(a.device.credentials.username, a.device.credentials.password))
+        .send({ device: b.device.code, messageId: 'http-3', ts: new Date().toISOString(), readings: [{ tag: 'voltage', value: 230 }] })
+        .expect(200);
+      expect(await t.prisma.telemetryReading.count({ where: { tagId: b.tags.voltage!.id } })).toBe(0);
+      // The other plant's device credentials only reach its own tags.
+      const own = await t
+        .http()
+        .post('/api/v1/ingest/telemetry')
+        .set(basic(b.device.credentials.username, b.device.credentials.password))
+        .send({ messageId: 'http-3b', ts: new Date().toISOString(), readings: [{ tag: 'voltage', value: 229 }] })
+        .expect(200);
+      expect(own.body.data).toMatchObject({ accepted: 1 });
+      expect(await t.prisma.telemetryReading.count({ where: { tagId: a.tags.voltage!.id, value: 229 } })).toBe(0);
+    });
+
+    it('rejects a deactivated device', async () => {
+      await t.http().post(`/api/v1/devices/${b.device.id}/deactivate`).set(bearer(admin)).expect(200);
       const res = await t
         .http()
         .post('/api/v1/ingest/telemetry')
-        .set(basic(a.gateway.credentials.username, a.gateway.credentials.password))
-        .send({ device: b.device.code, messageId: 'http-3', ts: new Date().toISOString(), readings: [{ tag: 'voltage', value: 230 }] })
+        .set(basic(b.device.credentials.username, b.device.credentials.password))
+        .send({ messageId: 'http-3c', ts: new Date().toISOString(), readings: [{ tag: 'voltage', value: 228 }] })
         .expect(422);
-      expect(res.body.error.code).toEqual(expect.any(String));
-      expect(await t.prisma.telemetryReading.count({ where: { tagId: b.tags.voltage!.id } })).toBe(0);
+      expect(res.body.error.code).toBe('INACTIVE_DEVICE');
+      await t.http().post(`/api/v1/devices/${b.device.id}/activate`).set(bearer(admin)).expect(200);
     });
 
     it('validates the payload', async () => {
       await t
         .http()
         .post('/api/v1/ingest/telemetry')
-        .set(basic(a.gateway.credentials.username, a.gateway.credentials.password))
-        .send({ device: a.device.code, messageId: 'http-4', ts: 'yesterday', readings: [] })
+        .set(basic(a.device.credentials.username, a.device.credentials.password))
+        .send({ messageId: 'http-4', ts: 'yesterday', readings: [] })
         .expect(400);
     });
   });

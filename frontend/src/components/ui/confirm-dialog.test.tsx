@@ -9,7 +9,7 @@ function Harness({ onConfirm }: { onConfirm: () => unknown }) {
   return (
     <>
       <span data-testid="state">{open ? 'open' : 'closed'}</span>
-      <ConfirmDialog open={open} onOpenChange={setOpen} title="Deactivate gateway?" description="It will be disconnected." confirmLabel="Deactivate" tone="danger" onConfirm={onConfirm} />
+      <ConfirmDialog open={open} onOpenChange={setOpen} title="Deactivate device?" description="It will be disconnected." confirmLabel="Deactivate" tone="danger" onConfirm={onConfirm} />
     </>
   );
 }
@@ -17,7 +17,7 @@ function Harness({ onConfirm }: { onConfirm: () => unknown }) {
 describe('ConfirmDialog', () => {
   it('renders an accessible alert dialog', () => {
     render(<Harness onConfirm={vi.fn()} />);
-    const dialog = screen.getByRole('alertdialog', { name: 'Deactivate gateway?' });
+    const dialog = screen.getByRole('alertdialog', { name: 'Deactivate device?' });
     expect(dialog).toHaveAccessibleDescription('It will be disconnected.');
   });
 

@@ -1,15 +1,26 @@
 import { parseProtocolConfig, type DeviceProtocol, type ProtocolConfig } from '@industrix/contracts';
 
 /**
- * Field-bus consistency between devices of one gateway.
+ * Field-bus consistency between the devices of one plant.
  *
- *  - Modbus RTU: every device on one serial port (one RS-485 line) must use the same line settings, because the
- *    gateway opens the port once; each device needs its own slave ID on that line.
- *  - Modbus TCP: one unit ID at one host:port belongs to one device (otherwise both poll the same unit).
+ *  - Serial (RS-485 Modbus RTU and RS-232): every device on one serial port must use the same line settings,
+ *    because the agent opens the port once; each device needs its own slave ID on that line.
+ *  - Modbus TCP and Ethernet (register-mapped Modbus over a TCP socket): one unit ID at one host:port belongs to
+ *    one device across both protocols (otherwise both poll the same unit).
  *
  * Only active devices are compared. Serial ports are compared by path as entered: aliases of the same adapter
  * (/dev/ttyUSB0 vs /dev/serial/by-id/…) cannot be resolved by the platform.
  */
+
+/** Protocols that share a physical serial line. */
+export const SERIAL_BUS_PROTOCOLS: readonly DeviceProtocol[] = ['MODBUS_RTU', 'RS232'];
+/** Protocols that reach a Modbus unit through a TCP socket. */
+export const TCP_BUS_PROTOCOLS: readonly DeviceProtocol[] = ['MODBUS_TCP', 'ETHERNET'];
+export const FIELD_BUS_PROTOCOLS: readonly DeviceProtocol[] = [...SERIAL_BUS_PROTOCOLS, ...TCP_BUS_PROTOCOLS];
+
+const isSerial = (p: DeviceProtocol) => SERIAL_BUS_PROTOCOLS.includes(p);
+const isTcpBus = (p: DeviceProtocol) => TCP_BUS_PROTOCOLS.includes(p);
+const sameBus = (a: DeviceProtocol, b: DeviceProtocol) => (isSerial(a) ? isSerial(b) : isTcpBus(a) ? isTcpBus(b) : a === b);
 
 export interface BusDevice {
   id: string;
@@ -37,16 +48,16 @@ function settings(d: BusDevice): ProtocolConfig | null {
 
 const list = (codes: string[]) => (codes.length > 3 ? `${codes.slice(0, 3).join(', ')} and ${codes.length - 3} more` : codes.join(', '));
 
-/** Conflicts of `candidate` (validated settings) with the other active devices of the same gateway. */
+/** Conflicts of `candidate` (validated settings) with the other active devices of the same plant. */
 export function busConflicts(candidate: { id?: string; protocol: DeviceProtocol; config: ProtocolConfig }, peers: BusDevice[]): BusIssue[] {
   const others = peers
-    .filter((p) => p.id !== candidate.id && p.protocol === candidate.protocol)
+    .filter((p) => p.id !== candidate.id && sameBus(p.protocol, candidate.protocol))
     .map((p) => ({ code: p.code, config: settings(p) }))
     .filter((p): p is { code: string; config: ProtocolConfig } => p.config !== null);
   const c = candidate.config;
   const issues: BusIssue[] = [];
 
-  if (candidate.protocol === 'MODBUS_RTU') {
+  if (isSerial(candidate.protocol)) {
     const line = others.filter((p) => p.config.serialPort === c.serialPort);
     for (const s of LINE_SETTINGS) {
       const differing = line.filter((p) => p.config[s.field] !== c[s.field]);
@@ -54,7 +65,7 @@ export function busConflicts(candidate: { id?: string; protocol: DeviceProtocol;
         const value = differing[0]!.config[s.field];
         issues.push({
           path: `protocolConfig.${s.field}`,
-          message: `${list(differing.map((p) => p.code))} on ${String(c.serialPort)} use${differing.length === 1 ? 's' : ''} ${s.show(value)}; all devices on one RS-485 line must use the same ${s.label}`,
+          message: `${list(differing.map((p) => p.code))} on ${String(c.serialPort)} use${differing.length === 1 ? 's' : ''} ${s.show(value)}; all devices on one serial line must use the same ${s.label}`,
         });
       }
     }
@@ -64,7 +75,7 @@ export function busConflicts(candidate: { id?: string; protocol: DeviceProtocol;
     }
   }
 
-  if (candidate.protocol === 'MODBUS_TCP') {
+  if (isTcpBus(candidate.protocol)) {
     const host = String(c.host).toLowerCase();
     const same = others.find((p) => String(p.config.host).toLowerCase() === host && p.config.port === c.port && p.config.unitId === c.unitId);
     if (same) {

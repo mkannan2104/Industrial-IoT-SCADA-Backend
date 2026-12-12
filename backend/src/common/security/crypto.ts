@@ -6,7 +6,7 @@ export function generateSecret(bytes = 32): string {
 }
 
 /**
- * SHA-256 hex digest. Only used for high-entropy generated values (refresh tokens, gateway secrets),
+ * SHA-256 hex digest. Only used for high-entropy generated values (refresh tokens, device secrets),
  * where a slow password hash adds no security. User passwords use Argon2id.
  */
 export function sha256(value: string): string {

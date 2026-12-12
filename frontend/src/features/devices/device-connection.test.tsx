@@ -37,7 +37,7 @@ describe('DeviceConnection', () => {
   it('shows saved settings, the summary and recent tests', async () => {
     const fetchMock = stubApi();
     renderWithProviders(<DeviceConnection device={rtuDevice} canTest />);
-    expect(screen.getByText('Modbus RTU · /dev/ttyUSB0 · 19200 8E1 · slave 3')).toBeInTheDocument();
+    expect(screen.getByText('RS-485 (Modbus RTU) · /dev/ttyUSB0 · 19200 8E1 · slave 3')).toBeInTheDocument();
     expect(screen.getByText('Serial port')).toBeInTheDocument();
     expect(screen.getByText('Even')).toBeInTheDocument();
     expect(screen.getByText('1000 ms')).toBeInTheDocument();
@@ -55,7 +55,7 @@ describe('DeviceConnection', () => {
     renderWithProviders(<DeviceConnection device={rtuDevice} canTest />);
     await userEvent.setup().click(screen.getByRole('button', { name: 'Test connection' }));
     const dialog = await screen.findByRole('dialog', { name: 'Connection test' });
-    expect(await within(dialog).findByText('Waiting for gateway GW-01 to accept the test')).toBeInTheDocument();
+    expect(await within(dialog).findByText('Waiting for the agent of EM-01 to accept the test')).toBeInTheDocument();
     const post = (fetchMock.mock.calls as unknown as [string, RequestInit | undefined][]).find(([, init]) => init?.method === 'POST')!;
     expect(post[0]).toBe('/api/v1/connection-tests');
     expect(JSON.parse(post[1]!.body as string)).toEqual({ deviceId: IDS.device });
@@ -81,7 +81,7 @@ describe('DeviceConnection', () => {
     renderWithProviders(<DeviceConnection device={rtuDevice} canTest />);
     const select = screen.getByLabelText('What to read');
     await within(select).findByRole('option', { name: 'Tag voltage — Voltage' });
-    // Unmapped tags cannot be read by the gateway, so they are not offered.
+    // Unmapped tags cannot be read by the agent, so they are not offered.
     expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(['Automatic (first mapped tag)', 'Tag voltage — Voltage', 'Custom register']);
     expect((fetchMock.mock.calls as unknown as [string][]).some(([u]) => u === `/api/v1/tags?pageSize=500&sortBy=key&isActive=true&deviceId=${IDS.device}`)).toBe(true);
 

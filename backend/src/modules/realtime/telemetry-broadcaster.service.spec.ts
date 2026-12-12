@@ -6,7 +6,6 @@ import { TelemetryBroadcasterService, type FlushSink as Sink } from './telemetry
 const reading = (tagId: string, iso: string, value: number) => ({
   tagId,
   deviceId: 'd1',
-  gatewayId: 'g1',
   time: new Date(iso),
   value,
   quality: 'GOOD' as const,

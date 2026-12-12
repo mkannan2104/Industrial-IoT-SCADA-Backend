@@ -56,7 +56,7 @@ services:
       MQTT_SERVICE_USERNAME: ${MQTT_SERVICE_USERNAME:?}
       MQTT_SERVICE_PASSWORD: ${MQTT_SERVICE_PASSWORD:?}
     ports:
-      # Exposed on loopback so the edge gateways can publish. In a plant network the broker
+      # Exposed on loopback so device agents can publish. In a plant network the broker
       # sits in the DMZ between OT and IT; see docs/SECURITY.md.
       - "127.0.0.1:1883:1883"
     volumes:

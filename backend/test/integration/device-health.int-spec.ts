@@ -21,72 +21,65 @@ describe('device health (connectivity state machine)', () => {
     await resetData(t.prisma);
     await createUser(t, { ...ADMIN, role: 'ADMIN' });
     const { token } = await login(t, ADMIN.email, ADMIN.password);
-    topo = await createTopology(t, token, { plant: 'HEALTH', gateway: 'GW-HEALTH', device: 'EM-1' });
+    topo = await createTopology(t, token, { plant: 'HEALTH', device: 'EM-1' });
   });
 
-  const gatewayStatus = async () => (await t.prisma.gateway.findUniqueOrThrow({ where: { id: topo.gateway.gateway.id } })).status;
   const deviceStatus = async () => (await t.prisma.device.findUniqueOrThrow({ where: { id: topo.device.id } })).status;
 
   it('goes UNKNOWN → ONLINE on activity, records and emits the transition once', async () => {
     const at = new Date();
-    await health.recordActivity(topo.gateway.gateway.id, [topo.device.id], at, 'TELEMETRY');
-    await health.recordActivity(topo.gateway.gateway.id, [topo.device.id], new Date(at.getTime() + 2000), 'TELEMETRY');
-    expect(await gatewayStatus()).toBe('ONLINE');
+    await health.recordActivity(topo.device.id, at, 'TELEMETRY');
+    await health.recordActivity(topo.device.id, new Date(at.getTime() + 2000), 'TELEMETRY');
     expect(await deviceStatus()).toBe('ONLINE');
-    expect(events.map((e) => `${e.entityType}:${e.from}->${e.to}`)).toEqual(['GATEWAY:UNKNOWN->ONLINE', 'DEVICE:UNKNOWN->ONLINE']);
-    expect(await t.prisma.connectivityEvent.count()).toBe(2);
+    expect(events.map((e) => `${e.from}->${e.to}`)).toEqual(['UNKNOWN->ONLINE']);
+    expect(await t.prisma.connectivityEvent.count({ where: { entityType: 'DEVICE', deviceId: topo.device.id } })).toBe(1);
   });
 
   it('goes OFFLINE only after the configured timeout and back ONLINE on reconnect', async () => {
     const at = new Date();
-    await health.recordActivity(topo.gateway.gateway.id, [topo.device.id], at, 'TELEMETRY');
+    await health.recordActivity(topo.device.id, at, 'TELEMETRY');
     events = [];
 
     await health.sweep(new Date(at.getTime() + 9_000)); // timeout is 10 s
-    expect(await gatewayStatus()).toBe('ONLINE');
+    expect(await deviceStatus()).toBe('ONLINE');
 
     await health.sweep(new Date(at.getTime() + 11_000));
-    expect(await gatewayStatus()).toBe('OFFLINE');
     expect(await deviceStatus()).toBe('OFFLINE');
-    expect(events.map((e) => `${e.entityType}:${e.reason}`)).toEqual(['GATEWAY:TIMEOUT', 'DEVICE:TIMEOUT']);
+    expect(events.map((e) => e.reason)).toEqual(['TIMEOUT']);
 
     events = [];
-    await health.recordActivity(topo.gateway.gateway.id, [topo.device.id], new Date(at.getTime() + 20_000), 'HEARTBEAT');
-    expect(await gatewayStatus()).toBe('ONLINE');
-    expect(events.map((e) => `${e.entityType}:${e.from}->${e.to}`)).toEqual(['GATEWAY:OFFLINE->ONLINE', 'DEVICE:OFFLINE->ONLINE']);
+    await health.recordActivity(topo.device.id, new Date(at.getTime() + 20_000), 'HEARTBEAT');
+    expect(await deviceStatus()).toBe('ONLINE');
+    expect(events.map((e) => `${e.from}->${e.to}`)).toEqual(['OFFLINE->ONLINE']);
   });
 
-  it('takes devices offline with their gateway (Last Will) and on field-link loss', async () => {
+  it('takes the device offline immediately when it reports itself offline (Last Will)', async () => {
     const at = new Date();
-    await health.recordActivity(topo.gateway.gateway.id, [topo.device.id], at, 'TELEMETRY');
-    await health.markDevicesOffline([topo.device.id], new Date(at.getTime() + 1000), 'FIELD_LINK_DOWN');
+    await health.recordActivity(topo.device.id, at, 'TELEMETRY');
+    await health.markDeviceOffline(topo.device.id, new Date(at.getTime() + 1000), 'DEVICE_REPORTED_OFFLINE');
     expect(await deviceStatus()).toBe('OFFLINE');
-    expect(await gatewayStatus()).toBe('ONLINE');
-
-    await health.recordActivity(topo.gateway.gateway.id, [topo.device.id], new Date(at.getTime() + 2000), 'TELEMETRY');
-    await health.markGatewayOffline(topo.gateway.gateway.id, new Date(at.getTime() + 3000), 'GATEWAY_REPORTED_OFFLINE');
-    expect(await gatewayStatus()).toBe('OFFLINE');
-    expect(await deviceStatus()).toBe('OFFLINE');
-    expect(events.at(-1)).toMatchObject({ entityType: 'DEVICE', reason: 'GATEWAY_OFFLINE' });
+    expect(events.at(-1)).toMatchObject({ deviceId: topo.device.id, reason: 'DEVICE_REPORTED_OFFLINE' });
+    // Already offline: nothing more is recorded.
+    const count = await t.prisma.connectivityEvent.count();
+    await health.markDeviceOffline(topo.device.id, new Date(at.getTime() + 2000), 'DEVICE_REPORTED_OFFLINE');
+    expect(await t.prisma.connectivityEvent.count()).toBe(count);
   });
 
   it('records a single transition under concurrent activity', async () => {
     const at = new Date();
-    await Promise.all(
-      Array.from({ length: 8 }, (_, i) => health.recordActivity(topo.gateway.gateway.id, [topo.device.id], new Date(at.getTime() + i), 'TELEMETRY')),
-    );
-    expect(events.filter((e) => e.entityType === 'GATEWAY')).toHaveLength(1);
-    expect(await t.prisma.connectivityEvent.count({ where: { entityType: 'GATEWAY' } })).toBe(1);
+    await Promise.all(Array.from({ length: 8 }, (_, i) => health.recordActivity(topo.device.id, new Date(at.getTime() + i), 'TELEMETRY')));
+    expect(events).toHaveLength(1);
+    expect(await t.prisma.connectivityEvent.count({ where: { entityType: 'DEVICE' } })).toBe(1);
   });
 
-  it('ignores activity of deactivated gateways and takes them offline in the sweep', async () => {
+  it('ignores activity of deactivated devices and takes them offline in the sweep', async () => {
     const at = new Date();
-    await health.recordActivity(topo.gateway.gateway.id, [], at, 'TELEMETRY');
-    await t.prisma.gateway.update({ where: { id: topo.gateway.gateway.id }, data: { isActive: false } });
+    await health.recordActivity(topo.device.id, at, 'TELEMETRY');
+    await t.prisma.device.update({ where: { id: topo.device.id }, data: { isActive: false } });
     await health.sweep(new Date(at.getTime() + 1000));
-    expect(await gatewayStatus()).toBe('OFFLINE');
+    expect(await deviceStatus()).toBe('OFFLINE');
     expect(events.at(-1)?.reason).toBe('DEACTIVATED');
-    await health.recordActivity(topo.gateway.gateway.id, [], new Date(at.getTime() + 2000), 'TELEMETRY');
-    expect(await gatewayStatus()).toBe('OFFLINE');
+    await health.recordActivity(topo.device.id, new Date(at.getTime() + 2000), 'TELEMETRY');
+    expect(await deviceStatus()).toBe('OFFLINE');
   });
 });

@@ -26,7 +26,8 @@ export type SourceDraft = Record<SourceField, string>;
 
 const isSourceField = (v: string): v is SourceField => SOURCE_FIELDS.some((f) => f === v);
 
-export const isModbus = (p: DeviceProtocol) => p === 'MODBUS_TCP' || p === 'MODBUS_RTU';
+/** Serial (RS-485, RS-232), TCP and Ethernet devices are polled as Modbus registers. */
+export const isModbus = (p: DeviceProtocol) => p === 'MODBUS_TCP' || p === 'MODBUS_RTU' || p === 'RS232' || p === 'ETHERNET';
 const isBitRegister = (t: string) => t === 'coil' || t === 'discrete';
 const isWide = (format: string) => MODBUS_VALUE_FORMATS.some((f) => f === format && modbusRegisterCount(f) === 2);
 
@@ -78,7 +79,7 @@ export function toSourceDraft(dataType: TagDataType, source: TagSource | null): 
 /** Inputs shown for the protocol and the current draft. Hidden fields are not sent. */
 export function visibleSourceFields(protocol: DeviceProtocol, draft: SourceDraft): SourceField[] {
   if (protocol === 'OPC_UA') return ['nodeId'];
-  if (protocol === 'MQTT') return ['field'];
+  if (!tagSourceRequired(protocol)) return ['field'];
   const fields: SourceField[] = ['registerType', 'address', 'format'];
   if (isWide(draft.format)) fields.push('wordOrder');
   if (draft.format === 'bool' && !isBitRegister(draft.registerType)) fields.push('bit');
@@ -115,7 +116,7 @@ export function resolveSource(
   mapped: boolean,
   hadSource: boolean,
 ): SourceResult {
-  if (protocol === 'MQTT' && draft.field.trim() === '') return { success: true, source: hadSource ? null : undefined };
+  if (!tagSourceRequired(protocol) && draft.field.trim() === '') return { success: true, source: hadSource ? null : undefined };
   if (tagSourceRequired(protocol) && !mapped) return { success: true, source: hadSource ? null : undefined };
   const parsed = parseTagSource(protocol, dataType, sourceDraftToRaw(protocol, draft));
   return parsed.success ? { success: true, source: parsed.data } : { success: false, issues: parsed.issues };

@@ -15,9 +15,8 @@ export const ClientEvents = {
 export const ServerEvents = {
   TelemetryUpdate: 'telemetry:update',
   DeviceStatus: 'device:status',
-  GatewayStatus: 'gateway:status',
   DashboardSummary: 'dashboard:summary',
-  /** Progress and result of a gateway-executed connection test (full run state). */
+  /** Progress and result of a device-executed connection test (full run state). */
   ConnectionTest: 'connection-test:update',
   /** Sent right before the server disconnects a socket whose access token expired. */
   AuthExpired: 'auth:expired',
@@ -51,7 +50,6 @@ export interface TelemetryUpdateEvent {
 
 export interface ConnectivityChangeEvent {
   plantId: string;
-  gatewayId: string;
   status: ConnectivityStatus;
   previousStatus: ConnectivityStatus;
   lastSeenAt: string | null;
@@ -63,8 +61,6 @@ export interface DeviceStatusEvent extends ConnectivityChangeEvent {
   deviceId: string;
 }
 
-export type GatewayStatusEvent = ConnectivityChangeEvent;
-
 export interface StatusCounts {
   total: number;
   online: number;
@@ -74,7 +70,6 @@ export interface StatusCounts {
 
 export interface PlantSummary {
   plantId: string;
-  gateways: StatusCounts;
   devices: StatusCounts;
   activeTags: number;
   generatedAt: string;
@@ -85,7 +80,6 @@ export type DashboardSummaryEvent = PlantSummary;
 export interface ServerToClientEvents {
   [ServerEvents.TelemetryUpdate]: (e: TelemetryUpdateEvent) => void;
   [ServerEvents.DeviceStatus]: (e: DeviceStatusEvent) => void;
-  [ServerEvents.GatewayStatus]: (e: GatewayStatusEvent) => void;
   [ServerEvents.DashboardSummary]: (e: DashboardSummaryEvent) => void;
   [ServerEvents.ConnectionTest]: (e: ConnectionTestDto) => void;
   [ServerEvents.AuthExpired]: (e: { reason: 'TOKEN_EXPIRED' }) => void;

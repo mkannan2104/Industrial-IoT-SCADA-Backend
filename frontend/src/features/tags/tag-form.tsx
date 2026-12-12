@@ -1,10 +1,11 @@
 'use client';
 
 import { toNestErrors } from '@hookform/resolvers';
+import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { useForm, useWatch, type FieldError, type Resolver } from 'react-hook-form';
 import type { z } from 'zod';
-import { createTagSchema, staleAfterMs, updateTagSchema, type DeviceProtocol, type TagDataType, type TagDto, type TagSource } from '@industrix/contracts';
+import { createTagSchema, staleAfterMs, updateTagSchema, type DeviceDto, type DeviceProtocol, type TagDataType, type TagDto, type TagSource } from '@industrix/contracts';
 import { Button } from '@/components/ui/button';
 import { FormAlert, FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
@@ -87,7 +88,13 @@ export function TagFormModal({ open, onOpenChange, tag, defaultDeviceId }: {
   // Device chosen in the form (create only); its protocol decides the source fields.
   const [deviceId, setDeviceId] = useState<string | null>(null);
   const selectedDeviceId = editing ? tag.device.id : (deviceId ?? defaultDeviceId ?? '');
-  const protocol: DeviceProtocol | null = editing ? tag.device.protocol : (devices.devices.find((d) => d.id === selectedDeviceId)?.protocol ?? null);
+  // The selected device is fetched by id, so its protocol is known even when it is not among the listed options.
+  const selectedDevice = useQuery({
+    queryKey: qk.devices.detail(selectedDeviceId),
+    queryFn: ({ signal }) => api.get<DeviceDto>(`/devices/${selectedDeviceId}`, undefined, signal),
+    enabled: open && !editing && selectedDeviceId !== '',
+  });
+  const protocol: DeviceProtocol | null = editing ? tag.device.protocol : (selectedDevice.data?.protocol ?? null);
   const values = useMemo<Values>(() => ({
       deviceId: tag?.device.id ?? defaultDeviceId ?? '',
       key: tag?.key ?? '',
@@ -152,8 +159,8 @@ export function TagFormModal({ open, onOpenChange, tag, defaultDeviceId }: {
         ...(v.source === undefined ? {} : { source: v.source }),
       }));
     },
-    // Gateway configuration lists tag sources, so it changes with them.
-    invalidate: [qk.tags.root, qk.devices.root, qk.gateways.root, ['telemetry'], ['dashboard']],
+    // The device configuration lists tag sources, so it changes with them.
+    invalidate: [qk.tags.root, qk.devices.root, ['telemetry'], ['dashboard']],
     success: (t) => `Tag ${t.key} ${editing ? 'updated' : 'created'}`,
     toastErrors: false,
   });
@@ -208,7 +215,7 @@ export function TagFormModal({ open, onOpenChange, tag, defaultDeviceId }: {
       onOpenChange={onOpen}
       size="lg"
       title={editing ? `Edit tag ${tag.key}` : 'Create tag'}
-      description={editing ? 'Key, device and data type are fixed once readings exist.' : 'The key must match the name the gateway publishes in its telemetry payload.'}
+      description={editing ? 'Key, device and data type are fixed once readings exist.' : 'The key must match the name the device publishes in its telemetry payload.'}
       footer={
         <>
           <Button onClick={() => onOpen(false)}>Cancel</Button>

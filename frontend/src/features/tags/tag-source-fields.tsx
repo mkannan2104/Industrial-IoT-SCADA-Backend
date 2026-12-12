@@ -43,7 +43,7 @@ const SELECT_OPTIONS: Partial<Record<SourceField, (draft: SourceDraft) => { valu
 export type SourceErrors = Partial<Record<SourceField, { message?: string }>> | undefined;
 
 /**
- * "Source" section of the tag form: where the gateway reads the value on the device. The inputs depend on the
+ * "Source" section of the tag form: where the device agent reads the value on the equipment. The inputs depend on the
  * device protocol and, for Modbus, on the register type and value format.
  */
 export function TagSourceFields({ protocol, draft, mapped, hadSource, editing, register, errors, sectionError, onMap, onUnmap }: {
@@ -66,8 +66,8 @@ export function TagSourceFields({ protocol, draft, mapped, hadSource, editing, r
 
   let intro: string;
   if (!protocol) intro = 'Select a device to set where the value is read from.';
-  else if (isModbus(protocol)) intro = `${PROTOCOL_LABELS[protocol]} register the gateway polls for this value.`;
-  else if (protocol === 'OPC_UA') intro = 'OPC UA variable the gateway reads for this value.';
+  else if (isModbus(protocol)) intro = `${PROTOCOL_LABELS[protocol]} register the device agent polls for this value.`;
+  else if (protocol === 'OPC_UA') intro = 'OPC UA variable the device agent reads for this value.';
   else intro = 'The device publishes its values itself; map a field only when it differs from the tag key.';
 
   return (
@@ -88,8 +88,8 @@ export function TagSourceFields({ protocol, draft, mapped, hadSource, editing, r
         <div className="flex flex-col items-start gap-2 rounded-md border border-warn/40 bg-warn-soft px-3 py-2.5 text-sm text-text">
           <p>
             {hadSource
-              ? 'The mapping is removed when you save; the gateway then stops polling this tag.'
-              : 'The gateway cannot poll this tag until its source is set.'}
+              ? 'The mapping is removed when you save; the device agent then stops polling this tag.'
+              : 'The device agent cannot poll this tag until its source is set.'}
           </p>
           <Button size="sm" onClick={onMap}>{hadSource ? 'Keep mapping' : 'Map source'}</Button>
         </div>

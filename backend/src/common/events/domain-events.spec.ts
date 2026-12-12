@@ -3,7 +3,7 @@ import { DomainEventBus, type DomainEvents } from './domain-events.js';
 
 type Handler = (e: DomainEvents['config.changed']) => void;
 
-const event = { entity: 'TAG' as const, id: 't', plantId: 'p', gatewayId: null };
+const event = { entity: 'TAG' as const, id: 't', plantId: 'p', deviceId: null };
 
 describe('DomainEventBus', () => {
   it('isolates failing handlers from the producer and other handlers', async () => {

@@ -11,11 +11,12 @@
   "workspaces": [
     "packages/contracts",
     "backend",
+    "agent",
     "frontend"
   ],
   "scripts": {
     "build:contracts": "npm run build -w @industrix/contracts",
-    "build": "npm run build:contracts && npm run build -w backend && npm run build -w frontend",
+    "build": "npm run build:contracts && npm run build -w backend && npm run build -w frontend && npm run build -w @industrix/agent",
     "lint": "npm run lint --workspaces --if-present",
     "typecheck": "npm run build:contracts && npm run typecheck --workspaces --if-present",
     "test": "npm run build:contracts && npm run test --workspaces --if-present",
@@ -27,14 +28,16 @@
     "db:migrate": "npm run db:migrate -w backend",
     "db:seed": "npm run db:seed -w backend",
     "dev:backend": "npm run start:dev -w backend",
-    "dev:frontend": "npm run dev -w frontend"
+    "dev:frontend": "npm run dev -w frontend",
+    "agent": "npm run build -w @industrix/agent && npm run start -w @industrix/agent"
   },
   "allowScripts": {
     "argon2@0.45.2": true,
     "prisma@7.10.1": true,
     "@prisma/engines@7.10.1": true,
     "esbuild@0.28.2": true,
-    "@scarf/scarf": false
+    "@scarf/scarf": false,
+    "@serialport/bindings-cpp@13.0.0": true
   },
   "overrides": {
     "@prisma/config": {

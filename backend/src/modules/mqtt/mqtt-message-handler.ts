@@ -38,11 +38,11 @@ export class MqttMessageHandler {
       throw new MessageRejectedError('PAYLOAD_TOO_LARGE', `Payload of ${msg.payload.length} bytes exceeds ${MAX_MQTT_PAYLOAD_BYTES}`);
     }
     const json = this.parseJson(msg.payload);
-    const addr = { plantCode: route.plantCode, gatewayCode: route.gatewayCode };
+    const addr = { plantCode: route.plantCode, deviceCode: route.deviceCode };
 
     if (route.kind === 'telemetry') {
       const payload = this.validate(telemetryPayloadSchema, json);
-      return this.ingestion.ingestTelemetry({ ...addr, deviceCode: route.deviceCode }, payload, 'mqtt', msg.receivedAt);
+      return this.ingestion.ingestTelemetry(addr, payload, 'mqtt', msg.receivedAt);
     }
     if (route.kind === 'diagnostics') {
       await this.connectionTests.handleEvent(addr, this.validate(diagnosticEventSchema, json), msg.receivedAt);

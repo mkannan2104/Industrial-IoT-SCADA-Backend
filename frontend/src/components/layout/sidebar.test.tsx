@@ -37,4 +37,11 @@ describe('SidebarNav permission gating', () => {
     expect(screen.getByRole('link', { name: 'Plants' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('link', { name: 'Overview' })).not.toHaveAttribute('aria-current');
   });
+
+  it('lists live monitoring first, then overview and history & reports', () => {
+    currentUser = { id: 'o', email: 'o@x.io', fullName: 'Op', role: 'OPERATOR', plantIds: [] };
+    render(<SidebarNav />);
+    const labels = screen.getAllByRole('link').map((l) => l.textContent);
+    expect(labels.slice(0, 3)).toEqual(['Live monitoring', 'Overview', 'History & reports']);
+  });
 });

@@ -4,17 +4,17 @@
 
 INDUSTRIX **observes** industrial equipment. It has no write path to PLCs, drives, valves or any other actuator:
 
-* Gateways **publish** to their own topics. The only thing a gateway may subscribe to is its own
-  connection-test request topic (`industrix/v1/{plant}/{gateway}/diagnostics/request`); every other subscription is
-  denied by the broker, and a gateway cannot publish to that request topic itself.
+* Devices **publish** to their own topics. The only things a device may subscribe to are its own
+  connection-test request topic (`industrix/v1/{plant}/{device}/diagnostics/request`) and its configuration notice
+  (`…/config`); every other subscription is denied by the broker, and a device cannot publish to those two topics itself.
 * The only downlink is the **connection test**, and it is read-only by contract: a request describes one read
   (Modbus FC03/FC04 of 1–4 registers, or an OPC UA read of one variable). There is no write variant in the schema, a
-  gateway must refuse anything else, and only administrators can start a test (audited, one per gateway at a time,
+  device's agent must refuse anything else, and only administrators can start a test (audited, one per device at a time,
   with a deadline).
 * The API has no endpoint that writes values to field devices. The platform never connects to field devices itself:
-  the gateway runs the test inside the OT zone and reports the outcome. Device `protocolConfig` holds addressing
+  the device's agent runs the test inside the OT zone and reports the outcome. Device `protocolConfig` holds addressing
   only (host/port/unit, serial line settings and slave ID, OPC UA endpoint and security mode). OPC UA passwords are
-  never stored by the platform; only the user name is, and the password is configured on the gateway.
+  never stored by the platform; only the user name is, and the password is configured with the device's agent.
 * Alarm/warning limits are visual indicators. They are **not** a safety function and must not replace interlocks,
   safety PLCs or alarm systems engineered to IEC 61511 / IEC 62061 or local regulations.
 
@@ -26,20 +26,20 @@ site-local confirmation, full audit) and is out of scope.
 Recommended deployment (IEC 62443 zones and conduits):
 
 ```
-[Field devices] ──fieldbus──> [Edge gateway] ══ outbound MQTT/TLS only ══> [Broker in DMZ] <── [Platform] <── [Users]
-     OT zone                     OT boundary                                 DMZ / IT zone
+[Field devices] ──fieldbus──> [Device agent] ══ outbound MQTT/TLS only ══> [Broker in DMZ] <── [Platform] <── [Users]
+     OT zone                     OT boundary                                DMZ / IT zone
 ```
 
-* Gateways initiate **outbound** connections only; no inbound ports are opened into the OT network.
+* Device agents initiate **outbound** connections only; no inbound ports are opened into the OT network.
 * Run the broker in a DMZ and terminate TLS (8883) there. The Compose file binds every port to `127.0.0.1` and is
   meant for local evaluation, not for exposure to a network.
 * The broker's administration interface is the `$CONTROL/dynamic-security` topic, usable only by the backend service
   account. There is no web/HTTP admin endpoint and no WebSocket listener.
-* Gateways authenticate with their own credentials and are confined by ACL to
-  `industrix/v1/{plant}/{gateway}/#` (publish) and their own diagnostics request topic (subscribe), so a compromised
-  gateway cannot impersonate another one or read another gateway's requests.
+* Every device authenticates with its own credentials and is confined by ACL to
+  `industrix/v1/{plant}/{device}/#` (publish) and its own diagnostics request and config topics (subscribe), so a
+  compromised device cannot impersonate another one or read another device's requests.
 * The backend service account publishes connection-test requests through the `industrix-service` role
-  (publish `industrix/v1/+/+/diagnostics/request` only), created automatically on first use.
+  (publish the `diagnostics/request` and `config` topics only), created automatically on first use.
 
 ## Authentication and sessions
 
@@ -57,13 +57,13 @@ Recommended deployment (IEC 62443 zones and conduits):
 
 * Roles: `ADMIN` (configuration, users, audit) and `OPERATOR` (read-only, assigned plants only).
 * Plant isolation is applied in every query through `PlantAccessService`, not only in controllers. Composite foreign
-  keys keep `plant_id` consistent along gateway → device → tag, so scoping by one column is sound.
+  keys keep `plant_id` consistent along plant → device → tag, so scoping by one column is sound.
 * Out-of-scope lookups return 404 to avoid revealing existence.
 * Socket rooms are authorized per plant on join and re-checked every 60 s.
 
 ## Secrets handling
 
-* Gateway passwords: 32 random bytes, returned **once** (creation or rotation), stored only as a SHA-256 hash (high
+* Device passwords: 32 random bytes, returned **once** (creation or rotation), stored only as a SHA-256 hash (high
   entropy, so a slow KDF is not needed) and as Mosquitto's own salted PBKDF2 hash. Never logged, never included in
   audit details (audit details pass through `redactSecrets`).
 * Logs: pino redacts `authorization`, `cookie`, `set-cookie` and any `password`, `secret`, `token`, `accessToken`,
@@ -86,13 +86,13 @@ tooling stay in the build stages), and receive configuration only through the en
 
 ## Production checklist
 
-- [ ] TLS everywhere: HTTPS in front of the console/API (`COOKIE_SECURE=true`), MQTT over TLS 8883 for gateways
+- [ ] TLS everywhere: HTTPS in front of the console/API (`COOKIE_SECURE=true`), MQTT over TLS 8883 for devices
 - [ ] Strong unique values for `JWT_ACCESS_SECRET`, `MQTT_SERVICE_PASSWORD`, `POSTGRES_PASSWORD`
 - [ ] Set `TRUST_PROXY_HOPS` to the number of reverse proxies so audit IPs and rate limits use the client address
 - [ ] `SWAGGER_ENABLED=false` if the API documentation should not be public
 - [ ] Remove or change the seeded accounts (`SEED_*`) after first sign-in
 - [ ] Database backups and log retention per site policy
-- [ ] Network segmentation as above; broker reachable from gateways only
+- [ ] Network segmentation as above; broker reachable from device agents only
 
 ## Reporting a vulnerability
 

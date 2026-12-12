@@ -66,12 +66,11 @@ Coalesced per plant: at most one reading per tag (the newest by sample time) per
 `seq` increases monotonically per backend process; clients drop batches with a lower `seq` than the last seen
 (after a backend restart `seq` starts again, so reset on reconnect). Boolean tags arrive as `1`/`0`.
 
-### `device:status` / `gateway:status`
+### `device:status`
 
 ```json
 {
   "plantId": "6b0c…",
-  "gatewayId": "c41a…",
   "deviceId": "a7d2…",
   "status": "OFFLINE",
   "previousStatus": "ONLINE",
@@ -81,9 +80,8 @@ Coalesced per plant: at most one reading per tag (the newest by sample time) per
 }
 ```
 
-`deviceId` is present on `device:status` only. Status values: `UNKNOWN`, `ONLINE`, `OFFLINE`. Reasons include
-`TELEMETRY`, `HEARTBEAT`, `STATUS_ONLINE`, `TIMEOUT`, `GATEWAY_OFFLINE`, `GATEWAY_REPORTED_OFFLINE`,
-`FIELD_LINK_DOWN`, `DEACTIVATED`.
+Status values: `UNKNOWN`, `ONLINE`, `OFFLINE`. Reasons include
+`TELEMETRY`, `HEARTBEAT`, `STATUS_ONLINE`, `TIMEOUT`, `DEVICE_REPORTED_OFFLINE`, `DEACTIVATED`.
 
 ### `dashboard:summary`
 
@@ -92,7 +90,6 @@ Sent on subscribe and, debounced (500 ms), after connectivity or configuration c
 ```json
 {
   "plantId": "6b0c…",
-  "gateways": { "total": 1, "online": 1, "offline": 0, "unknown": 0 },
   "devices": { "total": 1, "online": 1, "offline": 0, "unknown": 0 },
   "activeTags": 4,
   "generatedAt": "2026-12-10T08:00:00.500Z"
@@ -113,7 +110,7 @@ endpoint while a test is `PENDING`/`RUNNING` if they are not in the plant room, 
 ## Consistency notes
 
 * Realtime is a **view**, not the record, and missed events are not replayed. After a reconnect the console
-  re-joins its rooms (receiving a fresh `dashboard:summary`), reloads latest values, device/gateway status, connectivity
+  re-joins its rooms (receiving a fresh `dashboard:summary`), reloads latest values, device status, connectivity
   history and the dashboard from the REST API, and then applies live events on top. The live chart on the Monitoring
   page keeps a gap for the disconnected period until the page is reloaded; the History page always shows stored data.
 * Events are produced in-process by the instance that ingested the data (see

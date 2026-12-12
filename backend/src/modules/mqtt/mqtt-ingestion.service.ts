@@ -12,7 +12,7 @@ import { MqttMessageHandler, type InboundMessage } from './mqtt-message-handler.
 const SESSION_EXPIRY_SECONDS = 24 * 3600;
 
 /**
- * MQTT subscriber for gateway traffic.
+ * MQTT subscriber for device traffic.
  *
  * Delivery semantics: QoS 1 with a persistent session. mqtt.js only sends PUBACK after `handleMessage`
  * calls back, and it processes one message at a time, so a message is acknowledged only once it has

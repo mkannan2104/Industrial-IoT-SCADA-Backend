@@ -47,7 +47,7 @@ describe('RealtimeBridge', () => {
     act(() => fake.set('connecting'));
     act(() => fake.set('connected'));
     const keys = invalidate.mock.calls.map(([filters]) => filters?.queryKey);
-    expect(keys).toEqual(expect.arrayContaining([['telemetry', 'latest'], ['dashboard'], ['devices'], ['gateways'], ['connectivity']]));
+    expect(keys).toEqual(expect.arrayContaining([['telemetry', 'latest'], ['dashboard'], ['devices'], ['connectivity']]));
 
     invalidate.mockClear();
     act(() => fake.set('connected'));

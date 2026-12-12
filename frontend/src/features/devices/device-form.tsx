@@ -5,7 +5,7 @@ import { useMemo, useState } from 'react';
 import { useForm, useWatch, type FieldError, type Resolver, type UseFormRegister } from 'react-hook-form';
 import { PlugZap } from 'lucide-react';
 import type { z } from 'zod';
-import { createDeviceSchema, updateDeviceSchema, type DeviceDto, type DeviceProtocol, type ProtocolConfig } from '@industrix/contracts';
+import { createDeviceSchema, updateDeviceSchema, type DeviceDto, type DeviceProtocol, type DeviceType, type DeviceWithCredentials } from '@industrix/contracts';
 import { Button } from '@/components/ui/button';
 import { FormAlert, FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
@@ -20,15 +20,16 @@ import { ConnectionTestDialog } from '../diagnostics/connection-test-dialog';
 import { TestTargetPicker, useTestTarget } from '../diagnostics/test-target';
 import { useConnectionTestRunner } from '../diagnostics/use-connection-test';
 import { dropBlanks, numberInput } from '../shared/form-values';
+import { KeyValueEditor, toRecord, toRows, validateRows, type KeyValueRow } from '../shared/key-value-editor';
 import { DEVICE_TYPE_LABELS, PROTOCOL_LABELS, optionsOf } from '../shared/labels';
-import { useGatewayOptions, usePlantOptions } from '../shared/options';
+import { usePlantOptions } from '../shared/options';
 import { useMutationToast } from '../shared/use-mutation-toast';
-import { PROTOCOL_FIELDS, PROTOCOL_HELP, initialDrafts, parseDraft, visibleFields, type ProtocolDraft, type ProtocolDrafts, type ProtocolFieldSpec } from './protocol-fields';
+import { PROTOCOL_FIELDS, PROTOCOL_HELP, initialDrafts, parseDraft, protocolOptionsFor, protocolsForType, visibleFields, type ProtocolDraft, type ProtocolDrafts, type ProtocolFieldSpec } from './protocol-fields';
 
 /** Form values: the device fields plus one settings draft per protocol, so switching protocol keeps each draft. */
 type Values = Omit<z.input<typeof createDeviceSchema>, 'protocolConfig'> & { settings: ProtocolDrafts };
 type Output = z.output<typeof createDeviceSchema>;
-const FIELDS = ['gatewayId', 'code', 'name', 'description', 'type', 'protocol', 'manufacturer', 'model', 'serialNumber', 'offlineTimeoutSeconds'] as const;
+const FIELDS = ['plantId', 'code', 'name', 'description', 'type', 'protocol', 'manufacturer', 'model', 'serialNumber', 'offlineTimeoutSeconds'] as const;
 
 const settingsPath = (protocol: DeviceProtocol, field: string) => `settings.${protocol}.${field}` as const;
 
@@ -92,24 +93,32 @@ function ProtocolSettingsFields({ protocol, draft, register, errors, onSecurityM
   );
 }
 
-export function DeviceFormModal({ open, onOpenChange, device, defaultGatewayId }: {
+export function DeviceFormModal({ open, onOpenChange, device, defaultPlantId, onCreated }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
   device?: DeviceDto;
-  defaultGatewayId?: string;
+  defaultPlantId?: string;
+  /** Receives the one-time credentials of a newly created device; the caller must show and then drop them. */
+  onCreated?: (result: DeviceWithCredentials) => void;
 }) {
   const editing = !!device;
   const canTest = useCan('devices:manage');
-  const [plantId, setPlantId] = useState('');
   const plants = usePlantOptions(true, open && !editing);
-  const gateways = useGatewayOptions(plantId || undefined, open && !editing);
   const [alert, setAlert] = useFormAlert();
   const [testOpen, setTestOpen] = useState(false);
   const [testTargetLabel, setTestTargetLabel] = useState<string | undefined>(undefined);
   const runner = useConnectionTestRunner();
+  const [meta, setMeta] = useState<KeyValueRow[]>(() => toRows(device?.metadata));
+  // Start every opening from the stored metadata (adjusting state while rendering, as React recommends).
+  const metaKey = open ? `${device?.id ?? 'new'}:${device?.updatedAt ?? ''}` : null;
+  const [seenMetaKey, setSeenMetaKey] = useState(metaKey);
+  if (seenMetaKey !== metaKey) {
+    setSeenMetaKey(metaKey);
+    if (metaKey !== null) setMeta(toRows(device?.metadata));
+  }
   const values = useMemo<Values>(
     () => ({
-      gatewayId: device?.gateway.id ?? defaultGatewayId ?? '',
+      plantId: device?.plant.id ?? defaultPlantId ?? '',
       code: device?.code ?? '',
       name: device?.name ?? '',
       description: device?.description ?? '',
@@ -121,17 +130,18 @@ export function DeviceFormModal({ open, onOpenChange, device, defaultGatewayId }
       offlineTimeoutSeconds: device?.offlineTimeoutSeconds ?? undefined,
       settings: initialDrafts(device),
     }),
-    [device, defaultGatewayId],
+    [device, defaultPlantId],
   );
   const form = useForm<Values, unknown, Output>({ resolver: deviceResolver, values });
   const protocol = (useWatch({ control: form.control, name: 'protocol' }) ?? 'MODBUS_TCP') as DeviceProtocol;
-  const gatewayId = useWatch({ control: form.control, name: 'gatewayId' });
+  const type = (useWatch({ control: form.control, name: 'type' }) ?? 'SENSOR') as DeviceType;
   const draft = (useWatch({ control: form.control, name: `settings.${protocol}` }) ?? {}) as ProtocolDraft;
-  // Unsaved settings: the test reads the protocol default or a custom register/node (tags belong to a saved device).
-  const testTarget = useTestTarget(protocol, null);
-  const m = useMutationToast({
-    mutationFn: async (v: Output) => {
-      if (!editing) return api.post<DeviceDto>('/devices', dropBlanks(v));
+  // Connection tests always run against the saved device and its saved settings.
+  const savedProtocol: DeviceProtocol = device?.protocol ?? 'MODBUS_TCP';
+  const testTarget = useTestTarget(savedProtocol, device?.id ?? null, editing && canTest && open);
+  const m = useMutationToast<Output & { metadata: Record<string, string> }, DeviceWithCredentials | DeviceDto>({
+    mutationFn: async (v) => {
+      if (!editing) return api.post<DeviceWithCredentials>('/devices', dropBlanks(v));
       const blank = (s: string | undefined) => (s && s.trim() ? s : null);
       return api.patch<DeviceDto>(`/devices/${device.id}`, updateDeviceSchema.parse({
         name: v.name,
@@ -143,11 +153,14 @@ export function DeviceFormModal({ open, onOpenChange, device, defaultGatewayId }
         serialNumber: blank(v.serialNumber),
         protocolConfig: v.protocolConfig,
         offlineTimeoutSeconds: v.offlineTimeoutSeconds ?? null,
+        metadata: v.metadata,
       }));
     },
-    invalidate: [qk.devices.root, qk.gateways.root, qk.plants.root, ['dashboard']],
-    success: (d) => `Device ${d.name} ${editing ? 'updated' : 'created'}`,
+    invalidate: [qk.devices.root, qk.plants.root, ['dashboard']],
+    success: (r) => `Device ${'device' in r ? r.device.name : r.name} ${editing ? 'updated' : 'created'}`,
     toastErrors: false,
+    // A created device comes with its one-time MQTT password: keep it out of the mutation cache.
+    secretResult: true,
   });
   const { register, setValue, getValues, formState: { errors, isSubmitting, isSubmitted } } = form;
 
@@ -155,6 +168,12 @@ export function DeviceFormModal({ open, onOpenChange, device, defaultGatewayId }
     setAlert(null);
     if (!o) form.reset();
     onOpenChange(o);
+  };
+
+  /** Keeps the protocol valid for the type: when the current one is no longer offered, the first offered applies. */
+  const onTypeChange = (next: string) => {
+    const offered = protocolsForType(next as DeviceType);
+    if (!offered.includes(getValues('protocol') as DeviceProtocol)) setValue('protocol', offered[0] ?? 'MODBUS_TCP', { shouldValidate: isSubmitted });
   };
 
   /** Keeps the OPC UA policy consistent with the mode: None goes with None, signing needs a real policy. */
@@ -167,10 +186,18 @@ export function DeviceFormModal({ open, onOpenChange, device, defaultGatewayId }
 
   const submit = form.handleSubmit(async (v) => {
     setAlert(null);
+    const metaError = validateRows(meta);
+    if (metaError) {
+      setAlert(`Metadata: ${metaError}`);
+      return;
+    }
     try {
-      await m.mutateAsync(v);
+      const result = await m.mutateAsync({ ...v, metadata: toRecord(meta) });
+      // The result holds the one-time secret for new devices: hand it over and clear it from the mutation state.
+      m.reset();
       onOpenChange(false);
       form.reset();
+      if (!editing && 'credentials' in result) onCreated?.(result);
     } catch (err) {
       setAlert(applyApiError(err, form.setError, FIELDS, (path) => {
         if (!path.startsWith('protocolConfig.')) return null;
@@ -180,19 +207,12 @@ export function DeviceFormModal({ open, onOpenChange, device, defaultGatewayId }
     }
   });
 
-  // Test the settings as they are in the form, before saving.
-  const testGatewayId = editing ? device.gateway.id : gatewayId;
-  const localConfig = parseDraft(protocol, draft);
-  const testable = protocol !== 'MQTT';
-  const testReady = !!testGatewayId && localConfig.success;
-  const gatewayLabel = editing ? device.gateway.code : (gateways.options.find((o) => o.value === gatewayId)?.label.split(' — ')[0] ?? '—');
-  const testConfig: ProtocolConfig = localConfig.success ? localConfig.data : {};
+  const testable = editing && device.protocol !== 'MQTT';
   const startTest = () => {
-    if (!testGatewayId || !localConfig.success) return;
+    if (!device) return;
     const built = testTarget.build();
     if (!built) return;
-    const request = { gatewayId: testGatewayId, protocol, protocolConfig: localConfig.data };
-    runner.run(built.target ? { ...request, target: built.target } : request);
+    runner.run(built.target ? { deviceId: device.id, target: built.target } : { deviceId: device.id });
     setTestTargetLabel(built.label);
     setTestOpen(true);
   };
@@ -206,7 +226,7 @@ export function DeviceFormModal({ open, onOpenChange, device, defaultGatewayId }
       onOpenChange={onOpen}
       size="lg"
       title={editing ? `Edit ${device.name}` : 'Add device'}
-      description={editing ? 'Gateway and code are part of the telemetry topic and cannot be changed.' : 'Devices are reached by their gateway; the platform never connects to field equipment.'}
+      description={editing ? 'Plant and code are part of the device’s MQTT identity and cannot be changed.' : 'Every device is its own MQTT client. Credentials are generated on creation and shown once; the platform never connects to field equipment.'}
       footer={
         <>
           <Button onClick={() => onOpen(false)}>Cancel</Button>
@@ -216,31 +236,24 @@ export function DeviceFormModal({ open, onOpenChange, device, defaultGatewayId }
     >
       <form id="device-form" onSubmit={submit} noValidate className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="sm:col-span-2"><FormAlert message={alert} /></div>
-        {editing ? (
-          <FormField label="Gateway" htmlFor="dev-gw" className="sm:col-span-2">
-            <Input id="dev-gw" readOnly value={`${device.gateway.code} — ${device.gateway.name} (${device.plant.name})`} />
-          </FormField>
-        ) : (
-          <>
-            <FormField label="Plant" htmlFor="dev-plant" hint="Narrows the gateway list">
-              <Select id="dev-plant" placeholder="All plants" options={plants.options} value={plantId} onChange={(e) => setPlantId(e.target.value)} />
-            </FormField>
-            <FormField label="Gateway" htmlFor="dev-gw" error={errors.gatewayId?.message} required>
-              <Select id="dev-gw" placeholder={gateways.isLoading ? 'Loading…' : 'Select a gateway'} options={gateways.options} aria-invalid={!!errors.gatewayId} {...register('gatewayId')} />
-            </FormField>
-          </>
-        )}
-        <FormField label="Code" htmlFor="dev-code" error={errors.code?.message} required hint="Used in the telemetry topic, e.g. EM-01">
+        <FormField label="Plant" htmlFor="dev-plant" error={errors.plantId?.message} required>
+          {editing ? (
+            <Input id="dev-plant" readOnly value={`${device.plant.name} (${device.plant.code})`} />
+          ) : (
+            <Select id="dev-plant" placeholder={plants.isLoading ? 'Loading…' : 'Select a plant'} options={plants.options} aria-invalid={!!errors.plantId} {...register('plantId')} />
+          )}
+        </FormField>
+        <FormField label="Code" htmlFor="dev-code" error={errors.code?.message} required hint="Also the MQTT user name and part of the topics, e.g. EM-01">
           <Input id="dev-code" readOnly={editing} aria-invalid={!!errors.code} {...register('code')} />
         </FormField>
         <FormField label="Name" htmlFor="dev-name" error={errors.name?.message} required>
           <Input id="dev-name" aria-invalid={!!errors.name} {...register('name')} />
         </FormField>
         <FormField label="Type" htmlFor="dev-type" error={errors.type?.message} required>
-          <Select id="dev-type" options={optionsOf(DEVICE_TYPE_LABELS)} {...register('type')} />
+          <Select id="dev-type" options={optionsOf(DEVICE_TYPE_LABELS)} {...register('type', { onChange: (e: { target: { value: string } }) => onTypeChange(e.target.value) })} />
         </FormField>
-        <FormField label="Protocol" htmlFor="dev-protocol" error={errors.protocol?.message} required hint="Between gateway and device">
-          <Select id="dev-protocol" options={optionsOf(PROTOCOL_LABELS)} {...register('protocol')} />
+        <FormField label="Communication protocol" htmlFor="dev-protocol" error={errors.protocol?.message} required hint="How the device's agent reaches the equipment; depends on the type">
+          <Select id="dev-protocol" name="protocol" options={protocolOptionsFor(type)} value={protocol} aria-invalid={!!errors.protocol} onChange={(e) => setValue('protocol', e.target.value as DeviceProtocol, { shouldDirty: true, shouldValidate: isSubmitted })} />
         </FormField>
 
         <section aria-labelledby="dev-pc-title" className="flex flex-col gap-3 rounded-md border border-border bg-surface-muted p-4 sm:col-span-2">
@@ -252,13 +265,11 @@ export function DeviceFormModal({ open, onOpenChange, device, defaultGatewayId }
           <ProtocolSettingsFields protocol={protocol} draft={draft} register={register} errors={settingsErrors} onSecurityModeChange={onSecurityModeChange} />
           {canTest && testable && (
             <div className="flex flex-col gap-2 border-t border-border pt-3 sm:flex-row sm:items-start sm:justify-between">
-              <TestTargetPicker state={testTarget} idPrefix="dev-test" />
-              <div className="flex shrink-0 flex-col items-start gap-1 sm:items-end">
-                <Button size="sm" icon={<PlugZap className="size-3.5" />} disabled={!testReady} onClick={startTest}>Test connection</Button>
-                {!testReady && (
-                  <span className="text-xs text-text-subtle">{testGatewayId ? 'Complete the settings to test' : 'Select a gateway to test'}</span>
-                )}
+              <div className="flex min-w-0 flex-col gap-2">
+                <TestTargetPicker state={testTarget} idPrefix="dev-test" />
+                <p className="text-xs text-text-subtle">Tests the saved device ({device.code}) with its saved settings. Save changes first to test them.</p>
               </div>
+              <Button size="sm" className="shrink-0 self-start" icon={<PlugZap className="size-3.5" />} onClick={startTest}>Test connection</Button>
             </div>
           )}
         </section>
@@ -278,13 +289,18 @@ export function DeviceFormModal({ open, onOpenChange, device, defaultGatewayId }
         <FormField label="Description" htmlFor="dev-desc" error={errors.description?.message} className="sm:col-span-2">
           <Textarea id="dev-desc" {...register('description')} />
         </FormField>
+        <div className="flex flex-col gap-1.5 sm:col-span-2">
+          <span className="text-sm font-medium text-text-muted">Notes</span>
+          <p className="text-sm text-text-subtle">Free-form labels such as location, panel, rack or firmware version.</p>
+          <KeyValueEditor label="Notes" rows={meta} onChange={setMeta} addLabel="Add note" />
+        </div>
       </form>
       {canTest && testable && (
         <ConnectionTestDialog
           open={testOpen}
           onOpenChange={setTestOpen}
           runner={runner}
-          context={{ gateway: gatewayLabel, protocol, config: testConfig, device: null, target: testTargetLabel }}
+          context={{ protocol: device.protocol, config: device.protocolConfig, device: device.code, target: testTargetLabel }}
         />
       )}
     </Modal>

@@ -23,13 +23,16 @@ export interface ProbeTag {
   source: unknown;
 }
 
-const isModbus = (p: DeviceProtocol) => p === 'MODBUS_TCP' || p === 'MODBUS_RTU';
+const isModbus = (p: DeviceProtocol) => p === 'MODBUS_TCP' || p === 'ETHERNET' || p === 'MODBUS_RTU' || p === 'RS232';
+
+/** MQTT devices have no register model: the test only checks that the agent can reach the device. Ethernet is a register-mapped Modbus link. */
+export const connectOnly = (p: DeviceProtocol) => p === 'MQTT';
 
 const FUNCTION_LABELS: Record<1 | 2 | 3 | 4, string> = { 1: 'Coil', 2: 'Discrete input', 3: 'Holding register', 4: 'Input register' };
 
 /** Builds the read-only probe for a tag. Returns null when the tag has no usable source for the protocol. */
 export function probeForTag(protocol: DeviceProtocol, tag: ProbeTag): DiagnosticProbe | null {
-  if (tag.source === null || protocol === 'MQTT') return null;
+  if (tag.source === null || connectOnly(protocol)) return null;
   // Full check (including the data-type rules) first; then the protocol schema for typed values.
   if (!parseTagSource(protocol, tag.dataType, tag.source).success) return null;
   const tagInfo = { key: tag.key, name: tag.name, ...(tag.unit ? { unit: tag.unit } : {}) };
@@ -81,7 +84,7 @@ export function describeProbe(protocol: DeviceProtocol, probe: DiagnosticProbe):
   if (protocol === 'OPC_UA') {
     return tag + (probe.opcua.nodeId === SERVER_STATE_NODE && !probe.tag ? `ServerStatus.State (${SERVER_STATE_NODE})` : probe.opcua.nodeId);
   }
-  return 'Gateway session and device registration';
+  return "The device's own MQTT session";
 }
 
 /** Stored probe of a test row; rows from before probes were stored read as the default probe. */

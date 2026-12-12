@@ -1,7 +1,8 @@
-import type { DeviceProtocol, DeviceType, TagDataType } from '@industrix/contracts';
+import { PROTOCOL_LABELS, type DeviceType, type TagDataType } from '@industrix/contracts';
+
+export { PROTOCOL_LABELS };
 
 export const DEVICE_TYPE_LABELS: Record<DeviceType, string> = { PLC: 'PLC', ENERGY_METER: 'Energy meter', SENSOR: 'Sensor' };
-export const PROTOCOL_LABELS: Record<DeviceProtocol, string> = { MQTT: 'MQTT', MODBUS_TCP: 'Modbus TCP', MODBUS_RTU: 'Modbus RTU', OPC_UA: 'OPC UA' };
 export const DATA_TYPE_LABELS: Record<TagDataType, string> = { FLOAT: 'Float', INTEGER: 'Integer', BOOLEAN: 'Boolean' };
 
 export const ACTIVE_FILTER = [

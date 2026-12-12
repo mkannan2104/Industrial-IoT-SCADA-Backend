@@ -2,25 +2,34 @@ import { z } from 'zod';
 import {
   codeSchema,
   descriptionSchema,
+  metadataSchema,
   nameSchema,
   paginationQuerySchema,
   queryBoolean,
 } from './common.js';
-import { offlineTimeoutSchema } from './gateways.js';
 import {
   CONNECTIVITY_STATUSES,
   DEVICE_PROTOCOLS,
   DEVICE_TYPES,
+  DEVICE_TYPE_PROTOCOLS,
+  PROTOCOL_LABELS,
+  protocolSupportedByType,
   type ConnectivityStatus,
   type DeviceProtocol,
   type DeviceType,
 } from './enums.js';
 
+export const offlineTimeoutSchema = z.coerce
+  .number()
+  .int()
+  .min(10, 'Must be at least 10 seconds')
+  .max(86_400, 'Must be at most 24 hours');
+
 import { parseProtocolConfig, type ProtocolConfig } from './protocols.js';
 
 /**
- * Transport shape of protocol settings. The settings are validated per protocol (see protocols.ts); the edge
- * gateway uses them to reach the device. The platform itself never connects to field devices.
+ * Transport shape of protocol settings. The settings are validated per protocol (see protocols.ts); the device's
+ * agent uses them to reach the equipment. The platform itself never connects to field devices.
  */
 export const protocolConfigSchema = z
   .record(z.string().trim().min(1).max(64), z.union([z.string().max(256), z.number(), z.boolean()]))
@@ -38,8 +47,16 @@ function checkProtocolConfig(v: { protocol?: DeviceProtocol; protocolConfig?: un
   }
 }
 
+/** The protocol must be one of those offered for the device type. */
+function checkProtocolForType(v: { type?: DeviceType; protocol?: DeviceProtocol }, ctx: z.RefinementCtx): void {
+  if (!v.type || !v.protocol || protocolSupportedByType(v.type, v.protocol)) return;
+  const offered = DEVICE_TYPE_PROTOCOLS[v.type].map((p) => PROTOCOL_LABELS[p]).join(', ');
+  ctx.addIssue({ code: 'custom', path: ['protocol'], message: `${v.type === 'PLC' ? 'PLCs' : v.type === 'SENSOR' ? 'Sensors' : 'Energy meters'} support: ${offered}` });
+}
+
 export const createDeviceSchema = z.object({
-  gatewayId: z.uuid('Select a gateway'),
+  plantId: z.uuid('Select a plant'),
+  /** Globally unique; also the device's MQTT username and part of its topics. Immutable. */
   code: codeSchema,
   name: nameSchema,
   description: descriptionSchema.optional(),
@@ -49,11 +66,14 @@ export const createDeviceSchema = z.object({
   model: optionalText(120).optional(),
   serialNumber: optionalText(120).optional(),
   protocolConfig: protocolConfigSchema.default({}),
+  /** Overrides the platform default offline timeout. */
   offlineTimeoutSeconds: offlineTimeoutSchema.optional(),
-}).superRefine(checkProtocolConfig);
+  /** Operator-maintained notes (location, panel, firmware...). String values only. */
+  metadata: metadataSchema.default({}),
+}).superRefine(checkProtocolForType).superRefine(checkProtocolConfig);
 export type CreateDeviceInput = z.infer<typeof createDeviceSchema>;
 
-/** Device code and gateway are immutable because they are part of the telemetry topic. */
+/** Device code and plant are immutable because they are part of the device's MQTT identity and topics. */
 export const updateDeviceSchema = z
   .object({
     name: nameSchema,
@@ -65,17 +85,19 @@ export const updateDeviceSchema = z
     serialNumber: optionalText(120).nullable(),
     protocolConfig: protocolConfigSchema,
     offlineTimeoutSeconds: offlineTimeoutSchema.nullable(),
+    metadata: metadataSchema,
   })
   .partial()
   .refine((v) => Object.keys(v).length > 0, 'Provide at least one field')
+  .superRefine(checkProtocolForType)
   .superRefine(checkProtocolConfig);
 export type UpdateDeviceInput = z.infer<typeof updateDeviceSchema>;
 
 export const DEVICE_SORT_FIELDS = ['code', 'name', 'lastSeenAt', 'createdAt'] as const;
 export const listDevicesQuerySchema = paginationQuerySchema.extend({
   plantId: z.uuid().optional(),
-  gatewayId: z.uuid().optional(),
   type: z.enum(DEVICE_TYPES).optional(),
+  protocol: z.enum(DEVICE_PROTOCOLS).optional(),
   status: z.enum(CONNECTIVITY_STATUSES).optional(),
   isActive: queryBoolean.optional(),
   sortBy: z.enum(DEVICE_SORT_FIELDS).default('code'),
@@ -94,7 +116,6 @@ export interface DeviceDto {
   serialNumber: string | null;
   /** Validated settings for `protocol`, defaults applied (see protocols.ts). */
   protocolConfig: ProtocolConfig;
-  gateway: { id: string; code: string; name: string };
   plant: { id: string; code: string; name: string };
   status: ConnectivityStatus;
   isActive: boolean;
@@ -102,7 +123,33 @@ export interface DeviceDto {
   statusChangedAt: string | null;
   offlineTimeoutSeconds: number | null;
   effectiveOfflineTimeoutSeconds: number;
+  metadata: Record<string, string>;
+  credentialsIssuedAt: string;
   tagCount: number;
   createdAt: string;
   updatedAt: string;
+}
+
+/** Returned exactly once, on creation or rotation. The secret is never retrievable again. */
+export interface DeviceCredentials {
+  username: string;
+  password: string;
+  /** Topic prefix the device is allowed to publish under. */
+  topicPrefix: string;
+  issuedAt: string;
+}
+
+export interface DeviceWithCredentials {
+  device: DeviceDto;
+  credentials: DeviceCredentials;
+}
+
+export interface ConnectivityEventDto {
+  id: string;
+  entityType: 'DEVICE';
+  entityId: string;
+  fromStatus: ConnectivityStatus;
+  toStatus: ConnectivityStatus;
+  reason: string;
+  occurredAt: string;
 }

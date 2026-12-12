@@ -1,5 +1,8 @@
-import { Overview } from '@/features/dashboard/overview';
+import type { Metadata } from 'next';
+import { Monitoring } from '@/features/telemetry/monitoring';
 
-export default function OverviewPage() {
-  return <Overview />;
+export const metadata: Metadata = { title: 'Live monitoring' };
+
+export default function Page() {
+  return <Monitoring />;
 }

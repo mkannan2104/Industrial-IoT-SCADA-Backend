@@ -111,7 +111,7 @@ export function Settings() {
           <div className="flex gap-3 text-base text-text-muted">
             <ShieldCheck className="mt-0.5 size-5 shrink-0 text-accent" aria-hidden />
             <p>
-              INDUSTRIX receives telemetry from gateways and never writes to PLCs, meters or sensors. There are no setpoints,
+              INDUSTRIX receives telemetry published by devices over MQTT and never writes to PLCs, meters or sensors. There are no setpoints,
               commands or remote actions in this console; equipment is operated from its own control system.
             </p>
           </div>

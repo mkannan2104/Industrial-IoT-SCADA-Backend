@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { parseTagSource, staleAfterMs, tagSourceRequired, validateTagLimits } from '@industrix/contracts';
+import { PROTOCOL_LABELS, parseTagSource, staleAfterMs, tagSourceRequired, validateTagLimits } from '@industrix/contracts';
 import type { CreateTagInput, DeviceProtocol, ListTagsQuery, Paginated, TagDataType, TagDto, TagSource, UpdateTagInput } from '@industrix/contracts';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
 import { isUniqueViolation } from '../../common/prisma/prisma-errors.js';
@@ -14,7 +14,7 @@ import { PlantAccessService } from '../access/plant-access.service.js';
 import type { AuthenticatedUser } from '../auth/authenticated-user.js';
 
 const tagInclude = {
-  device: { select: { id: true, code: true, name: true, protocol: true, gateway: { select: { id: true, code: true } } } },
+  device: { select: { id: true, code: true, name: true, protocol: true } },
   plant: { select: { id: true, code: true, name: true } },
 } satisfies Prisma.TagInclude;
 
@@ -40,14 +40,11 @@ export function toTagDto(t: TagRow): TagDto {
     isActive: t.isActive,
     staleAfterMs: staleAfterMs(t.pollingIntervalMs),
     device: { id: t.device.id, code: t.device.code, name: t.device.name, protocol: t.device.protocol },
-    gateway: t.device.gateway,
     plant: t.plant,
     createdAt: t.createdAt.toISOString(),
     updatedAt: t.updatedAt.toISOString(),
   };
 }
-
-const PROTOCOL_LABELS: Record<DeviceProtocol, string> = { MODBUS_TCP: 'Modbus TCP', MODBUS_RTU: 'Modbus RTU', OPC_UA: 'OPC UA', MQTT: 'MQTT' };
 
 /**
  * Validates a tag source against the device protocol and the tag data type and applies defaults.
@@ -85,7 +82,6 @@ export class TagsService {
     const where: Prisma.TagWhereInput = {
       plantId: this.access.scope(user, q.plantId),
       deviceId: q.deviceId,
-      device: q.gatewayId ? { gatewayId: q.gatewayId } : undefined,
       dataType: q.dataType,
       isActive: q.isActive,
       ...(q.search
@@ -128,7 +124,7 @@ export class TagsService {
         );
         return created;
       });
-      this.events.emit('config.changed', { entity: 'TAG', id: tag.id, plantId: tag.plantId, gatewayId: device.gatewayId });
+      this.events.emit('config.changed', { entity: 'TAG', id: tag.id, plantId: tag.plantId, deviceId: device.id });
       return toTagDto(tag);
     } catch (err) {
       if (isUniqueViolation(err)) throw Errors.conflict('This device already has a tag with this key', [{ path: 'key', message: 'Already in use on this device' }]);
@@ -137,7 +133,7 @@ export class TagsService {
   }
 
   async update(id: string, input: UpdateTagInput, actor: AuthenticatedUser, meta: RequestMeta): Promise<TagDto> {
-    const before = await this.prisma.tag.findUnique({ where: { id }, include: { device: { select: { gatewayId: true, protocol: true } } } });
+    const before = await this.prisma.tag.findUnique({ where: { id }, include: { device: { select: { protocol: true } } } });
     if (!before) throw Errors.notFound('Tag');
     const { source: rawSource, ...fields } = input;
     const issues = validateTagLimits({ ...before, ...fields });
@@ -153,12 +149,12 @@ export class TagsService {
         tx,
       );
     });
-    this.events.emit('config.changed', { entity: 'TAG', id, plantId: before.plantId, gatewayId: before.device.gatewayId });
+    this.events.emit('config.changed', { entity: 'TAG', id, plantId: before.plantId, deviceId: before.deviceId });
     return this.get(actor, id);
   }
 
   async setActive(id: string, isActive: boolean, actor: AuthenticatedUser, meta: RequestMeta): Promise<TagDto> {
-    const t = await this.prisma.tag.findUnique({ where: { id }, include: { device: { select: { gatewayId: true } } } });
+    const t = await this.prisma.tag.findUnique({ where: { id } });
     if (!t) throw Errors.notFound('Tag');
     if (t.isActive !== isActive) {
       await this.prisma.$transaction(async (tx) => {
@@ -168,7 +164,7 @@ export class TagsService {
           tx,
         );
       });
-      this.events.emit('config.changed', { entity: 'TAG', id, plantId: t.plantId, gatewayId: t.device.gatewayId });
+      this.events.emit('config.changed', { entity: 'TAG', id, plantId: t.plantId, deviceId: t.deviceId });
     }
     return this.get(actor, id);
   }

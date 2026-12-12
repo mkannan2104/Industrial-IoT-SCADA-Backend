@@ -44,7 +44,7 @@ function Harness({ onRunner }: { onRunner: (r: Runner) => void }) {
       open
       onOpenChange={vi.fn()}
       runner={runner}
-      context={{ gateway: 'GW-01', protocol: 'MODBUS_RTU', config: rtuDevice.protocolConfig, device: 'EM-01' }}
+      context={{ protocol: 'MODBUS_RTU', config: rtuDevice.protocolConfig, device: 'EM-01' }}
     />
   );
 }
@@ -75,7 +75,7 @@ describe('ConnectionTestDialog states', () => {
     stubApi({ [IDS.test]: connectionTest() });
     const h = renderDialog();
     act(() => h.runner.show(IDS.test, request));
-    expect(await screen.findByText('Waiting for gateway GW-01 to accept the test')).toBeInTheDocument();
+    expect(await screen.findByText('Waiting for the agent of EM-01 to accept the test')).toBeInTheDocument();
     expect(screen.getByText(/Elapsed .* deadline/)).toBeInTheDocument();
     expect(screen.getByText('/dev/ttyUSB0 · 19200 8E1 · slave 3')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Run again' })).not.toBeInTheDocument();
@@ -92,7 +92,7 @@ describe('ConnectionTestDialog states', () => {
     });
     const h = renderDialog();
     act(() => h.runner.show(IDS.test, request));
-    expect(await screen.findByText('Running on gateway GW-01')).toBeInTheDocument();
+    expect(await screen.findByText('Running on the agent of EM-01')).toBeInTheDocument();
     const steps = within(screen.getByRole('list', { name: 'Test steps' })).getAllByRole('listitem');
     expect(steps.map((s) => s.getAttribute('data-status'))).toEqual(['passed', 'passed', 'running']);
     expect(steps[2]).toHaveTextContent('Running: Configure line19200 8E1');
@@ -113,7 +113,7 @@ describe('ConnectionTestDialog states', () => {
     expect(screen.getByRole('button', { name: 'Run again' })).toBeInTheDocument();
   });
 
-  it('shows the error code, gateway hint and troubleshooting guidance when FAILED', async () => {
+  it('shows the error code, agent hint and troubleshooting guidance when FAILED', async () => {
     stubApi({
       [IDS.test]: connectionTest({
         status: 'FAILED',
@@ -132,7 +132,7 @@ describe('ConnectionTestDialog states', () => {
     expect(screen.getByText(/120 Ω termination/)).toBeInTheDocument();
   });
 
-  it('renders unknown failure codes with the gateway message only', async () => {
+  it('renders unknown failure codes with the agent message only', async () => {
     stubApi({ [IDS.test]: connectionTest({ status: 'FAILED', finishedAt: '2026-12-10T10:00:03Z', error: { code: 'VENDOR_X_FAULT', message: 'Vendor fault 7', hint: null } }) });
     const h = renderDialog();
     act(() => h.runner.show(IDS.test, request));
@@ -141,15 +141,15 @@ describe('ConnectionTestDialog states', () => {
     expect(screen.queryByText('What to check')).not.toBeInTheDocument();
   });
 
-  it('explains a TIMED_OUT run that the gateway never acknowledged', async () => {
+  it('explains a TIMED_OUT run that the device agent never acknowledged', async () => {
     stubApi({
-      [IDS.test]: connectionTest({ status: 'TIMED_OUT', finishedAt: '2026-12-10T10:00:30Z', error: { code: 'GATEWAY_NO_ACK', message: 'Gateway did not acknowledge the test', hint: null } }),
+      [IDS.test]: connectionTest({ status: 'TIMED_OUT', finishedAt: '2026-12-10T10:00:30Z', error: { code: 'DEVICE_NO_ACK', message: 'Device agent did not acknowledge the test', hint: null } }),
     });
     const h = renderDialog();
     act(() => h.runner.show(IDS.test, request));
-    expect(await screen.findByText('No answer from the gateway')).toBeInTheDocument();
+    expect(await screen.findByText('No answer from the device agent')).toBeInTheDocument();
     expect(screen.getByText(/did not acknowledge the request before the deadline/)).toBeInTheDocument();
-    expect(screen.getByText(/firmware without connection-test support/)).toBeInTheDocument();
+    expect(screen.getByText(/agent may not support connection tests/)).toBeInTheDocument();
   });
 });
 
@@ -159,13 +159,13 @@ describe('ConnectionTestDialog live updates', () => {
     stubApi({ [IDS.test]: running });
     const h = renderDialog();
     act(() => h.runner.show(IDS.test, request));
-    expect(await screen.findByText('Running on gateway GW-01')).toBeInTheDocument();
+    expect(await screen.findByText('Running on the agent of EM-01')).toBeInTheDocument();
 
     act(() => fake.emit('connection-test:update', connectionTest({ id: IDS.otherTest, status: 'FAILED', error: { code: 'X_Y', message: 'other run', hint: null } })));
     expect(screen.queryByText('other run')).not.toBeInTheDocument();
 
     act(() => fake.emit('connection-test:update', connectionTest()));
-    expect(screen.getByText('Running on gateway GW-01')).toBeInTheDocument();
+    expect(screen.getByText('Running on the agent of EM-01')).toBeInTheDocument();
 
     const more = { ...running, steps: [...running.steps, step('serial.open', 'running', 'Open serial port')] };
     act(() => fake.emit('connection-test:update', more));
@@ -177,17 +177,18 @@ describe('ConnectionTestDialog live updates', () => {
 
     act(() => fake.emit('connection-test:update', more));
     expect(screen.getByText('Connection OK')).toBeInTheDocument();
-    expect(screen.queryByText('Running on gateway GW-01')).not.toBeInTheDocument();
+    expect(screen.queryByText('Running on the agent of EM-01')).not.toBeInTheDocument();
   });
 });
 
 describe('ConnectionTestDialog start errors', () => {
-  it('explains that the gateway must be online', async () => {
-    stubApi({}, () => jsonResponse(409, { error: { code: 'GATEWAY_OFFLINE', message: 'Gateway is offline' } }));
+  it('explains that the device agent must be online', async () => {
+    stubApi({}, () => jsonResponse(409, { error: { code: 'DEVICE_OFFLINE', message: 'Device is offline' } }));
     const h = renderDialog();
     act(() => h.runner.run(request));
-    expect(await screen.findByText('Gateway is offline')).toBeInTheDocument();
-    expect(screen.getByText(/Connection tests run on the gateway, so it must be online/)).toBeInTheDocument();
+    expect(await screen.findByText('Device is offline')).toBeInTheDocument();
+    expect(screen.getByText(/Start the device agent with the credentials shown when the device was created/)).toBeInTheDocument();
+    expect(screen.getByText(/Connection tests run through the device's agent, so it must be online/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Run again' })).toBeInTheDocument();
   });
 
@@ -199,16 +200,35 @@ describe('ConnectionTestDialog start errors', () => {
     const h = renderDialog();
     act(() => h.runner.run(request));
     await userEvent.setup().click(await screen.findByRole('button', { name: 'Show running test' }));
-    expect(await screen.findByText('Running on gateway GW-01')).toBeInTheDocument();
+    expect(await screen.findByText('Running on the agent of EM-01')).toBeInTheDocument();
     await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith(`/connection-tests/${IDS.otherTest}`))).toBe(true));
   });
 
   it('lists rejected settings with their field labels', async () => {
     stubApi({}, () => jsonResponse(400, { error: { code: 'VALIDATION_FAILED', message: 'Invalid', details: [{ path: 'protocolConfig.baudRate', message: 'Select a supported baud rate' }] } }));
     const h = renderDialog();
-    act(() => h.runner.run({ gatewayId: IDS.gateway, protocol: 'MODBUS_RTU', protocolConfig: { serialPort: '/dev/ttyUSB0', baudRate: 1234 } }));
+    act(() => h.runner.run(request));
     expect(await screen.findByText('Settings rejected')).toBeInTheDocument();
     expect(screen.getByText('Baud rate:')).toBeInTheDocument();
     expect(screen.getByText(/Select a supported baud rate/)).toBeInTheDocument();
+  });
+});
+
+describe('ConnectionTestDialog protocol notes', () => {
+  it('shows an Ethernet test like a Modbus TCP register read, without a TCP-only note', async () => {
+    const ethernet = connectionTest({ protocol: 'ETHERNET', config: { host: '10.0.0.7', port: 9000, unitId: 1, timeoutMs: 1000 }, target: 'Holding register 0' });
+    stubApi({ [IDS.test]: ethernet });
+    const h = renderDialog();
+    act(() => h.runner.show(IDS.test, request));
+    expect(await screen.findByText('Ethernet (Modbus over TCP/IP)')).toBeInTheDocument();
+    expect(screen.getByText('Holding register 0')).toBeInTheDocument();
+    expect(screen.queryByText(/only verifies that a TCP connection/)).not.toBeInTheDocument();
+  });
+
+  it('maps the DEVICE_BUSY failure code to guidance', async () => {
+    stubApi({ [IDS.test]: connectionTest({ status: 'FAILED', finishedAt: '2026-12-10T10:00:03Z', error: { code: 'DEVICE_BUSY', message: 'Busy', hint: null } }) });
+    const h = renderDialog();
+    act(() => h.runner.show(IDS.test, request));
+    expect(await screen.findByText(/Wait for it to finish, then run again/)).toBeInTheDocument();
   });
 });

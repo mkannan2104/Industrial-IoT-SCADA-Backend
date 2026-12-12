@@ -2,7 +2,6 @@ import type { AuthUser } from '@industrix/contracts';
 
 export type Permission =
   | 'plants:manage'
-  | 'gateways:manage'
   | 'devices:manage'
   | 'tags:manage'
   | 'users:manage'

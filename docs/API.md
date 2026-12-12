@@ -26,17 +26,17 @@
 | 403 | `FORBIDDEN` | Role not allowed, plant not assigned, untrusted `Origin` on cookie endpoints |
 | 404 | `NOT_FOUND` | Unknown or out-of-scope resource |
 | 409 | `CONFLICT` | Duplicate code/key/e-mail, last active administrator |
-| 409 | `GATEWAY_OFFLINE`, `TEST_IN_PROGRESS` | Connection test: the gateway is not online, or it is already running a test |
-| 409 | `BUS_CONFLICT` | Device settings clash with another active device of the gateway (RS-485 line settings, slave ID, Modbus TCP unit); `details` lists the fields |
+| 409 | `DEVICE_OFFLINE`, `TEST_IN_PROGRESS` | Connection test: the device is not online, or it is already running a test |
+| 409 | `BUS_CONFLICT` | Device settings clash with another active device in the plant (RS-485/RS-232 line settings, slave ID, Modbus TCP unit); `details` lists the fields |
 | 409 | `TAGS_MAPPED` | Protocol family change while tags have sources (`details.count`) |
 | 422 | ingestion rejection code (see [MQTT.md](MQTT.md)) | HTTP ingestion message rejected |
 | 429 | `RATE_LIMITED` | Rate limit exceeded |
-| 503 | `BROKER_UNAVAILABLE` and similar | A dependency needed for the operation is down (e.g. provisioning a gateway while the broker is unreachable); nothing is changed |
+| 503 | `BROKER_UNAVAILABLE` and similar | A dependency needed for the operation is down (e.g. creating a device while the broker is unreachable); nothing is changed |
 
 ## Endpoints
 
 Legend: **P** public, **U** any signed-in user (results limited to the caller's plants), **A** administrators,
-**G** gateway Basic auth.
+**G** device Basic auth.
 
 ### Auth
 
@@ -60,7 +60,7 @@ Legend: **P** public, **U** any signed-in user (results limited to the caller's 
 | POST | `/users/:id/reset-password` | `{ password }`; revokes sessions |
 | PUT | `/users/:id/plants` | `{ plantIds }` (operators) |
 
-### Plants, gateways, devices, tags
+### Plants, devices, tags
 
 | Method | Path | Access | Description |
 |---|---|---|---|
@@ -69,21 +69,17 @@ Legend: **P** public, **U** any signed-in user (results limited to the caller's 
 | GET / PATCH | `/plants/:id` | U / A | |
 | POST | `/plants/:id/deactivate`, `/activate` | A | Inactive plants reject telemetry; history is kept |
 | GET / PUT | `/plants/:id/users` | A | Operators assigned to the plant; PUT `{ userIds }` replaces them |
-| GET | `/gateways` | U | Filters: `plantId`, `status`, `isActive`, `search` |
-| POST | `/gateways` | A | `{ plantId, code, name, description?, offlineTimeoutSeconds?, metadata? }` → `{ gateway, credentials }`. **The password is returned only here.** |
-| GET / PATCH | `/gateways/:id` | U / A | Code and plant are immutable |
-| GET | `/gateways/:id/config` | U | The configuration this gateway downloads: `version` (content hash), active devices with validated `protocolConfig` (`null` when incomplete) and active tags with validated `source` (`null` when not mapped). Includes inactive gateways, so the console can show what *would* be served. |
-| GET | `/gateway-config` | G | The same configuration for the calling gateway (HTTP Basic with the gateway code and secret). 401 `GATEWAY_UNAUTHORIZED`, 403 for a deactivated gateway or plant. Rate limited (60/min). |
-| POST | `/gateways/:id/rotate-credentials` | A | New password (returned once); live sessions are disconnected, the old password stops working |
-| POST | `/gateways/:id/deactivate`, `/activate` | A | Disables/enables the broker account as well |
-| GET | `/devices` | U | Filters: `plantId`, `gatewayId`, `type`, `status`, `isActive`, `search` |
-| POST | `/devices` | A | `{ gatewayId, code, name, type, protocol, protocolConfig, manufacturer?, model?, serialNumber?, offlineTimeoutSeconds? }`. `protocolConfig` is validated per protocol (see [MQTT.md](MQTT.md#connection-tests-diagnostics)); errors point at `protocolConfig.<field>`. Changing the protocol requires matching settings. **Field-bus rules** (active devices of one gateway): all Modbus RTU devices on one `serialPort` share baud rate, parity, data and stop bits and have distinct slave IDs; a Modbus TCP unit at one `host:port` belongs to one device → 409 `BUS_CONFLICT` with per-field `details` (`protocolConfig.baudRate`, `.slaveId`, `.unitId`). Switching to another protocol family (Modbus ↔ OPC UA ↔ MQTT) is refused with 409 `TAGS_MAPPED` while tags still have sources; Modbus TCP ↔ RTU is allowed (same register addressing). |
-| GET / PATCH | `/devices/:id` | U / A | Code and gateway are immutable |
-| POST | `/devices/:id/deactivate`, `/activate` | A | |
-| POST | `/connection-tests` | A | `{ deviceId, target? }` (saved device) or `{ gatewayId, protocol, protocolConfig, target? }` (test settings before saving) → **202** with the test (`PENDING`). `target` chooses what is read: `{ tagId }`, `{ registerType, address }` (Modbus) or `{ nodeId }` (OPC UA); by default the device's first active mapped tag (by key), else holding register 0 / `ServerStatus.State`. The test's `target` field describes it. The gateway runs it; follow progress with GET or the `connection-test:update` socket event. 409 `GATEWAY_OFFLINE`, 409 `TEST_IN_PROGRESS` (`details.testId`), 400 for invalid settings. |
-| GET | `/connection-tests` | U | Recent tests, newest first. Filters: `deviceId`, `gatewayId`, `limit` (≤ 50, default 10) |
+| GET | `/devices` | U | Filters: `plantId`, `type`, `protocol`, `status`, `isActive`, `search` |
+| POST | `/devices` | A | `{ plantId, code, name, type, protocol, protocolConfig, manufacturer?, model?, serialNumber?, offlineTimeoutSeconds?, metadata? }` → **201** `{ device, credentials }`: the device is its own MQTT client and **the password is returned only here**. Each type offers its own protocols (energy meter: RS-485, RS-232, Modbus TCP, Ethernet; PLC: OPC UA, Modbus TCP, Ethernet; sensor: RS-485, Modbus TCP, MQTT); another combination is a 400 at `protocol`. `protocolConfig` is validated per protocol (see [MQTT.md](MQTT.md#connection-tests-diagnostics)); errors point at `protocolConfig.<field>`. **Field-bus rules** (active devices of one plant): all RS-485/RS-232 devices on one `serialPort` share baud rate, parity, data and stop bits and have distinct slave IDs; a Modbus TCP unit at one `host:port` belongs to one device → 409 `BUS_CONFLICT` with per-field `details` (`protocolConfig.baudRate`, `.slaveId`, `.unitId`). Switching to another tag-source family (Modbus registers ↔ OPC UA ↔ named fields) is refused with 409 `TAGS_MAPPED` while tags still have sources. |
+| GET / PATCH | `/devices/:id` | U / A | Code and plant are immutable |
+| POST | `/devices/:id/deactivate`, `/activate` | A | Also disables/enables the device's broker account |
+| POST | `/devices/:id/rotate-credentials` | A | New password (returned once); live sessions are disconnected, the old password stops working |
+| GET | `/devices/:id/config` | U | The configuration the device's agent downloads: `version` (content hash), validated `protocolConfig` (`null` when incomplete), active tags with validated `source` (`null` when not mapped). Also for inactive devices, so the console can show what *would* be served. |
+| GET | `/device-config` | G | The same configuration for the calling device (HTTP Basic with the device code and secret). 401 `DEVICE_UNAUTHORIZED`, 403 for a deactivated device or plant. Rate limited (60/min). |
+| POST | `/connection-tests` | A | `{ deviceId, target? }` (saved devices only) → **202** with the test (`PENDING`). `target` chooses what is read: `{ tagId }`, `{ registerType, address }` (Modbus) or `{ nodeId }` (OPC UA); by default the device's first active mapped tag (by key), else holding register 0 / `ServerStatus.State`. The test's `target` field describes it. The device's agent runs it; follow progress with GET or the `connection-test:update` socket event. 409 `DEVICE_OFFLINE`, 409 `TEST_IN_PROGRESS` (`details.testId`), 400 for invalid settings. |
+| GET | `/connection-tests` | U | Recent tests, newest first. Filters: `deviceId`, `limit` (≤ 50, default 10) |
 | GET | `/connection-tests/:id` | U | One test: `status` (PENDING, RUNNING, SUCCEEDED, FAILED, TIMED_OUT), `steps[]`, `summary`, `error { code, message, hint }`, `metrics` |
-| GET | `/tags` | U | Filters: `plantId`, `gatewayId`, `deviceId`, `dataType`, `isActive`, `search` |
+| GET | `/tags` | U | Filters: `plantId`, `deviceId`, `dataType`, `isActive`, `search` |
 | POST | `/tags` | A | `{ deviceId, key, name, dataType, unit?, decimals?, pollingIntervalMs, rangeMin?, rangeMax?, alarmLow?, warnLow?, warnHigh?, alarmHigh?, source }`. Limits must be ordered `alarmLow ≤ warnLow < warnHigh ≤ alarmHigh` and lie within the range; none for `BOOLEAN`. `source` says where the value comes from on the device and is **required for Modbus and OPC UA devices** (optional for MQTT); it is validated against the device protocol and the data type, errors point at `source.<field>` (see [MQTT.md](MQTT.md#tag-sources)). |
 | GET / PATCH | `/tags/:id` | U / A | Key, device and data type are immutable. PATCH accepts `source` (validated) or `source: null` to clear the mapping. |
 | POST | `/tags/:id/deactivate`, `/activate` | A | Inactive tags reject readings |
@@ -92,11 +88,11 @@ Legend: **P** public, **U** any signed-in user (results limited to the caller's 
 
 | Method | Path | Access | Description |
 |---|---|---|---|
-| GET | `/telemetry/latest` | U | Latest stored value of every active tag in scope with limits, staleness threshold and device status. Filters: `plantId`, `gatewayId`, `deviceId` |
+| GET | `/telemetry/latest` | U | Latest stored value of every active tag in scope with limits, staleness threshold and device status. Filters: `plantId`, `deviceId` |
 | GET | `/telemetry/history` | U | `tagIds` (comma-separated, ≤ 8), `from`, `to` (≤ 31 days), `resolution=auto\|raw`. `auto` returns raw samples when ≤ 1200 are expected, otherwise time buckets with `min/avg/max/count`; raw results are capped at 10 000 rows per tag (newest kept, `truncated: true`). |
 | GET | `/telemetry/ingestion-stats` | A | Counters of this backend instance: messages received/processed/retried/rejected by reason, readings accepted/duplicates/rejected |
-| GET | `/connectivity-events` | U | Online/offline transitions, newest first. Filters: `plantId`, `gatewayId`, `deviceId` |
-| GET | `/dashboard/summary` | U | Gateway/device status counts and active tags per plant in scope (`plantId` optional) |
+| GET | `/connectivity-events` | U | Online/offline transitions, newest first. Filters: `plantId`, `deviceId` |
+| GET | `/dashboard/summary` | U | Device status counts and active tags per plant in scope (`plantId` optional) |
 | GET | `/audit-logs` | A | Filters: `action`, `entityType`, `entityId`, `actorId`, `plantId`, `from`, `to` |
 | GET | `/health/live` | P | Process is up |
 | GET | `/health/ready` | P | Database reachable and both MQTT connections (ingestion, provisioning) established; 503 otherwise |
@@ -105,11 +101,11 @@ Legend: **P** public, **U** any signed-in user (results limited to the caller's 
 
 | Method | Path | Description |
 |---|---|---|
-| POST | `/ingest/telemetry` | Telemetry payload plus `device` code → `{ accepted, duplicates, rejected: [{ tag, reason }] }` |
+| POST | `/ingest/telemetry` | Telemetry payload (the device comes from its credentials) → `{ accepted, duplicates, rejected: [{ tag, reason }] }` |
 | POST | `/ingest/heartbeat` | Heartbeat payload (204) |
 
-Credentials: HTTP Basic with the gateway code and its issued password. Failed attempts are audited
-(`GATEWAY_AUTH_FAILED`). Payloads and semantics: [MQTT.md](MQTT.md).
+Credentials: HTTP Basic with the device code and its issued password. Failed attempts are audited
+(`DEVICE_AUTH_FAILED`). Payloads and semantics: [MQTT.md](MQTT.md).
 
 ## Example
 

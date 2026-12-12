@@ -6,7 +6,7 @@ import { stub } from '../../../test/support/doubles.js';
 import { MqttMessageHandler } from './mqtt-message-handler.js';
 import { MqttIngestionService } from './mqtt-ingestion.service.js';
 
-const msg = { topic: 'industrix/v1/PA/GW-1/EM-1/telemetry', payload: Buffer.from('{}'), retain: false, receivedAt: new Date() };
+const msg = { topic: 'industrix/v1/PA/EM-1/telemetry', payload: Buffer.from('{}'), retain: false, receivedAt: new Date() };
 
 describe('MqttIngestionService.process (worker error handling)', () => {
   let stats: IngestionStatsService;

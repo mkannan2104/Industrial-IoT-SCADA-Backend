@@ -20,7 +20,7 @@ import { formatDateTime } from '@/lib/format';
 import { qk } from '@/lib/query-keys';
 import { ActivationButton } from '../shared/activation-button';
 import { ConnectivityEvents } from '../shared/connectivity-events';
-import { DevicesTable, GatewaysTable } from '../shared/resource-tables';
+import { DevicesTable } from '../shared/resource-tables';
 import { PlantFormModal } from './plant-form';
 import { PlantUsers } from './plant-users';
 
@@ -59,7 +59,6 @@ export function PlantDetail({ id }: { id: string }) {
               { label: 'Code', value: <span className="font-mono">{p.code}</span> },
               { label: 'Location', value: p.location ?? '—' },
               { label: 'Time zone', value: p.timezone },
-              { label: 'Gateways', value: p.counts.gateways },
               { label: 'Devices', value: p.counts.devices },
               { label: 'Assigned users', value: p.counts.users },
               { label: 'Created', value: formatDateTime(p.createdAt) },
@@ -71,8 +70,7 @@ export function PlantDetail({ id }: { id: string }) {
         <Card bodyClassName="p-0">
           <Tabs
             tabs={[
-              { value: 'gateways', label: 'Gateways', content: <GatewaysTable filter={{ plantId: p.id }} emptyText="Register a gateway for this plant on the Gateways page." /> },
-              { value: 'devices', label: 'Devices', content: <DevicesTable filter={{ plantId: p.id }} emptyText="Devices are added to a gateway of this plant." /> },
+              { value: 'devices', label: 'Devices', content: <DevicesTable filter={{ plantId: p.id }} emptyText="Add devices to this plant on the Devices page." /> },
               { value: 'users', label: 'Operator access', content: <PlantUsers plantId={p.id} plantName={p.name} canManage={canManage} /> },
               { value: 'events', label: 'Connectivity', content: <ConnectivityEvents filter={{ plantId: p.id }} /> },
             ]}

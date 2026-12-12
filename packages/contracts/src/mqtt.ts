@@ -3,56 +3,54 @@ import { CODE_PATTERN, codeSchema } from './common.js';
 import { DATA_QUALITIES } from './enums.js';
 
 /**
- * MQTT topic namespace. Versioned so the payload contract can evolve without breaking deployed gateways.
+ * MQTT topic namespace. Versioned so the payload contract can evolve without breaking deployed devices.
+ * Every device is its own MQTT client (username = device code) and may publish only below its own prefix.
  *
- *   industrix/v1/{plantCode}/{gatewayCode}/heartbeat              gateway heartbeat (QoS 1)
- *   industrix/v1/{plantCode}/{gatewayCode}/status                 online/offline, used as Last Will (QoS 1, retained)
- *   industrix/v1/{plantCode}/{gatewayCode}/{deviceCode}/telemetry device readings (QoS 1)
- *   industrix/v1/{plantCode}/{gatewayCode}/diagnostics/request    platform → gateway connection-test request (QoS 1)
- *   industrix/v1/{plantCode}/{gatewayCode}/diagnostics/response   gateway → platform test progress/result (QoS 1)
- *   industrix/v1/{plantCode}/{gatewayCode}/config                 platform → gateway configuration notice (QoS 1, retained)
+ *   industrix/v1/{plantCode}/{deviceCode}/heartbeat              device heartbeat (QoS 1)
+ *   industrix/v1/{plantCode}/{deviceCode}/status                 online/offline, used as Last Will (QoS 1, retained)
+ *   industrix/v1/{plantCode}/{deviceCode}/telemetry              device readings (QoS 1)
+ *   industrix/v1/{plantCode}/{deviceCode}/diagnostics/request    platform → device connection-test request (QoS 1)
+ *   industrix/v1/{plantCode}/{deviceCode}/diagnostics/response   device → platform test progress/result (QoS 1)
+ *   industrix/v1/{plantCode}/{deviceCode}/config                 platform → device configuration notice (QoS 1, retained)
  */
 export const MQTT_TOPIC_ROOT = 'industrix/v1';
 
 export const MQTT_SUBSCRIPTIONS = [
   `${MQTT_TOPIC_ROOT}/+/+/heartbeat`,
   `${MQTT_TOPIC_ROOT}/+/+/status`,
-  `${MQTT_TOPIC_ROOT}/+/+/+/telemetry`,
+  `${MQTT_TOPIC_ROOT}/+/+/telemetry`,
   `${MQTT_TOPIC_ROOT}/+/+/diagnostics/response`,
 ] as const;
 
 export const topics = {
-  gatewayPrefix: (plantCode: string, gatewayCode: string) => `${MQTT_TOPIC_ROOT}/${plantCode}/${gatewayCode}`,
-  heartbeat: (plantCode: string, gatewayCode: string) => `${MQTT_TOPIC_ROOT}/${plantCode}/${gatewayCode}/heartbeat`,
-  status: (plantCode: string, gatewayCode: string) => `${MQTT_TOPIC_ROOT}/${plantCode}/${gatewayCode}/status`,
-  telemetry: (plantCode: string, gatewayCode: string, deviceCode: string) =>
-    `${MQTT_TOPIC_ROOT}/${plantCode}/${gatewayCode}/${deviceCode}/telemetry`,
-  diagnosticsRequest: (plantCode: string, gatewayCode: string) => `${MQTT_TOPIC_ROOT}/${plantCode}/${gatewayCode}/diagnostics/request`,
-  diagnosticsResponse: (plantCode: string, gatewayCode: string) => `${MQTT_TOPIC_ROOT}/${plantCode}/${gatewayCode}/diagnostics/response`,
-  config: (plantCode: string, gatewayCode: string) => `${MQTT_TOPIC_ROOT}/${plantCode}/${gatewayCode}/config`,
+  devicePrefix: (plantCode: string, deviceCode: string) => `${MQTT_TOPIC_ROOT}/${plantCode}/${deviceCode}`,
+  heartbeat: (plantCode: string, deviceCode: string) => `${MQTT_TOPIC_ROOT}/${plantCode}/${deviceCode}/heartbeat`,
+  status: (plantCode: string, deviceCode: string) => `${MQTT_TOPIC_ROOT}/${plantCode}/${deviceCode}/status`,
+  telemetry: (plantCode: string, deviceCode: string) => `${MQTT_TOPIC_ROOT}/${plantCode}/${deviceCode}/telemetry`,
+  diagnosticsRequest: (plantCode: string, deviceCode: string) => `${MQTT_TOPIC_ROOT}/${plantCode}/${deviceCode}/diagnostics/request`,
+  diagnosticsResponse: (plantCode: string, deviceCode: string) => `${MQTT_TOPIC_ROOT}/${plantCode}/${deviceCode}/diagnostics/response`,
+  config: (plantCode: string, deviceCode: string) => `${MQTT_TOPIC_ROOT}/${plantCode}/${deviceCode}/config`,
 };
 
 export type ParsedTopic =
-  | { kind: 'heartbeat'; plantCode: string; gatewayCode: string }
-  | { kind: 'status'; plantCode: string; gatewayCode: string }
-  | { kind: 'telemetry'; plantCode: string; gatewayCode: string; deviceCode: string }
-  | { kind: 'diagnostics'; plantCode: string; gatewayCode: string };
+  | { kind: 'heartbeat'; plantCode: string; deviceCode: string }
+  | { kind: 'status'; plantCode: string; deviceCode: string }
+  | { kind: 'telemetry'; plantCode: string; deviceCode: string }
+  | { kind: 'diagnostics'; plantCode: string; deviceCode: string };
 
 /** Parses an incoming topic. Returns null for anything outside the documented namespace. */
 export function parseTopic(topic: string): ParsedTopic | null {
   const parts = topic.split('/');
   if (parts[0] !== 'industrix' || parts[1] !== 'v1') return null;
-  const ids = parts.slice(2, -1);
-  if (!ids.every((p) => p.length >= 2 && p.length <= 64 && CODE_PATTERN.test(p))) return null;
+  const ids = parts.slice(2, 4);
+  if (ids.length !== 2 || !ids.every((p) => p.length >= 2 && p.length <= 64 && CODE_PATTERN.test(p))) return null;
   const leaf = parts[parts.length - 1];
-  if (parts.length === 5 && (leaf === 'heartbeat' || leaf === 'status')) {
-    return { kind: leaf, plantCode: parts[2]!, gatewayCode: parts[3]! };
+  const base = { plantCode: parts[2]!, deviceCode: parts[3]! };
+  if (parts.length === 5 && (leaf === 'heartbeat' || leaf === 'status' || leaf === 'telemetry')) {
+    return { kind: leaf, ...base };
   }
   if (parts.length === 6 && parts[4] === 'diagnostics' && leaf === 'response') {
-    return { kind: 'diagnostics', plantCode: parts[2]!, gatewayCode: parts[3]! };
-  }
-  if (parts.length === 6 && leaf === 'telemetry') {
-    return { kind: 'telemetry', plantCode: parts[2]!, gatewayCode: parts[3]!, deviceCode: parts[4]! };
+    return { kind: 'diagnostics', ...base };
   }
   return null;
 }
@@ -73,7 +71,7 @@ export const readingSchema = z.object({
 export type ReadingPayload = z.infer<typeof readingSchema>;
 
 export const telemetryPayloadSchema = z.object({
-  /** Gateway-generated id, logged for traceability. Idempotency is enforced per (tag, timestamp). */
+  /** Device-generated id, logged for traceability. Idempotency is enforced per (tag, timestamp). */
   messageId: z.string().trim().min(1).max(64).optional(),
   ts: isoTimestampSchema,
   readings: z.array(readingSchema).min(1).max(MAX_READINGS_PER_MESSAGE),
@@ -84,11 +82,6 @@ export const heartbeatPayloadSchema = z.object({
   ts: isoTimestampSchema,
   uptimeSeconds: z.number().int().min(0).optional(),
   firmwareVersion: z.string().trim().max(64).optional(),
-  /** Field-bus link state of each device as seen by the gateway. */
-  devices: z
-    .array(z.object({ device: codeSchema, connected: z.boolean() }))
-    .max(1000)
-    .optional(),
 });
 export type HeartbeatPayload = z.infer<typeof heartbeatPayloadSchema>;
 
@@ -98,6 +91,6 @@ export const statusPayloadSchema = z.object({
 });
 export type StatusPayload = z.infer<typeof statusPayloadSchema>;
 
-/** HTTP ingestion body: same payload as MQTT plus the device code that the topic would carry. */
-export const httpTelemetrySchema = telemetryPayloadSchema.extend({ device: codeSchema });
-export type HttpTelemetryInput = z.infer<typeof httpTelemetrySchema>;
+/** HTTP ingestion body: the same payload as MQTT. The device is identified by its Basic credentials. */
+export const httpTelemetrySchema = telemetryPayloadSchema;
+export type HttpTelemetryInput = TelemetryPayload;

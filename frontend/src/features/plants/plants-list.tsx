@@ -34,7 +34,7 @@ export function PlantsList() {
     <PageContainer>
       <PageHeader
         title="Plants"
-        description="Sites that own gateways, devices and their data. Operators only see plants they are assigned to."
+        description="Sites that own devices and their data. Operators only see plants they are assigned to."
         actions={canManage && <Button variant="primary" icon={<Plus className="size-3.5" />} onClick={() => setCreating(true)}>Create plant</Button>}
       />
       <Card bodyClassName="p-0">
@@ -56,7 +56,7 @@ export function PlantsList() {
             empty={
               <EmptyState
                 title="No plants found"
-                description={canManage ? 'Create the first plant to start onboarding gateways.' : 'No plants match, or you are not assigned to any plant.'}
+                description={canManage ? 'Create the first plant to start onboarding devices.' : 'No plants match, or you are not assigned to any plant.'}
                 action={canManage && <Button variant="primary" onClick={() => setCreating(true)}>Create plant</Button>}
               />
             }
@@ -64,7 +64,6 @@ export function PlantsList() {
               { key: 'name', header: 'Name', sortKey: 'name', cell: (p) => <span className="font-medium">{p.name}</span> },
               { key: 'code', header: 'Code', sortKey: 'code', cell: (p) => <span className="font-mono text-sm">{p.code}</span> },
               { key: 'location', header: 'Location', cell: (p) => p.location ?? <span className="text-text-subtle">—</span> },
-              { key: 'gw', header: 'Gateways', align: 'right', cell: (p) => p.counts.gateways },
               { key: 'dev', header: 'Devices', align: 'right', cell: (p) => p.counts.devices },
               { key: 'status', header: 'Status', cell: (p) => <StatusBadge kind="active" value={p.isActive} /> },
               { key: 'created', header: 'Created', sortKey: 'createdAt', cell: (p) => <span className="tabular text-text-muted">{formatDateTime(p.createdAt)}</span> },

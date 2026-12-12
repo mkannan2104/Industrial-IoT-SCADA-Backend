@@ -2,8 +2,8 @@ import mqtt, { type MqttClient } from 'mqtt';
 import { topics } from '@industrix/contracts';
 import { TEST_MQTT_URL } from './test-env.js';
 
-/** Connects as a provisioned gateway. Rejects when the broker refuses the credentials. */
-export function connectGateway(username: string, password: string, opts: { will?: { plantCode: string } } = {}): Promise<MqttClient> {
+/** Connects as a provisioned device (username = device code). Rejects when the broker refuses the credentials. */
+export function connectDevice(username: string, password: string, opts: { will?: { plantCode: string } } = {}): Promise<MqttClient> {
   return new Promise((resolve, reject) => {
     const client = mqtt.connect(TEST_MQTT_URL, {
       username,

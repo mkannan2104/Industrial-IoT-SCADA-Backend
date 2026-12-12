@@ -34,6 +34,8 @@ enum DeviceProtocol {
   MQTT
   MODBUS_TCP
   MODBUS_RTU
+  RS232
+  ETHERNET
   OPC_UA
 }
 
@@ -50,7 +52,6 @@ enum DataQuality {
 }
 
 enum ConnectivityEntity {
-  GATEWAY
   DEVICE
 }
 
@@ -110,7 +111,6 @@ model Plant {
   updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   assignments PlantAssignment[]
-  gateways    Gateway[]
   devices     Device[]
   tags        Tag[]
 
@@ -131,47 +131,12 @@ model PlantAssignment {
   @@map("plant_assignments")
 }
 
-model Gateway {
-  id                    String             @id @default(uuid()) @db.Uuid
-  plantId               String             @map("plant_id") @db.Uuid
-  /// Globally unique; also the MQTT username. Immutable.
-  code                  String             @unique @db.VarChar(64)
-  name                  String             @db.VarChar(120)
-  description           String?            @db.VarChar(1000)
-  isActive              Boolean            @default(true) @map("is_active")
-  status                ConnectivityStatus @default(UNKNOWN)
-  lastSeenAt            DateTime?          @map("last_seen_at") @db.Timestamptz(3)
-  statusChangedAt       DateTime?          @map("status_changed_at") @db.Timestamptz(3)
-  /// Null means the platform default (DEVICE_OFFLINE_TIMEOUT_SECONDS).
-  offlineTimeoutSeconds Int?               @map("offline_timeout_seconds")
-  /// Operator-maintained metadata (model, serial, location...). String values only.
-  metadata              Json               @default("{}")
-  /// Last values reported in heartbeats (firmware, uptime).
-  reported              Json               @default("{}")
-  /// SHA-256 of the high-entropy generated secret, used by HTTP ingestion. The broker keeps its own salted hash.
-  secretHash            String             @map("secret_hash") @db.Char(64)
-  credentialsIssuedAt   DateTime           @map("credentials_issued_at") @db.Timestamptz(3)
-  createdAt             DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt             DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
-
-  plant           Plant            @relation(fields: [plantId], references: [id], onDelete: Restrict)
-  devices         Device[]
-  connectionTests ConnectionTest[]
-
-  /// Target of the composite foreign key that keeps device.plant_id consistent with its gateway.
-  @@unique([id, plantId])
-  @@index([plantId])
-  @@index([status, isActive])
-  @@map("gateways")
-}
-
+/// A piece of equipment and its own MQTT identity: the code is the MQTT username, the secret is generated once.
 model Device {
   id                    String             @id @default(uuid()) @db.Uuid
-  gatewayId             String             @map("gateway_id") @db.Uuid
-  /// Denormalised from the gateway for plant-scoped queries; enforced by a composite foreign key.
   plantId               String             @map("plant_id") @db.Uuid
-  /// Unique per gateway; part of the telemetry topic. Immutable.
-  code                  String             @db.VarChar(64)
+  /// Globally unique; also the MQTT username and part of the device's topics. Immutable.
+  code                  String             @unique @db.VarChar(64)
   name                  String             @db.VarChar(120)
   description           String?            @db.VarChar(1000)
   type                  DeviceType
@@ -184,16 +149,22 @@ model Device {
   status                ConnectivityStatus @default(UNKNOWN)
   lastSeenAt            DateTime?          @map("last_seen_at") @db.Timestamptz(3)
   statusChangedAt       DateTime?          @map("status_changed_at") @db.Timestamptz(3)
+  /// Null means the platform default (DEVICE_OFFLINE_TIMEOUT_SECONDS).
   offlineTimeoutSeconds Int?               @map("offline_timeout_seconds")
+  /// Operator-maintained notes (location, panel...). String values only.
+  metadata              Json               @default("{}")
+  /// Last values reported in heartbeats (firmware, uptime).
+  reported              Json               @default("{}")
+  /// SHA-256 of the high-entropy generated secret, used by HTTP ingestion. The broker keeps its own salted hash.
+  secretHash            String             @map("secret_hash") @db.Char(64)
+  credentialsIssuedAt   DateTime           @map("credentials_issued_at") @db.Timestamptz(3)
   createdAt             DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt             DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  gateway         Gateway          @relation(fields: [gatewayId, plantId], references: [id, plantId], onDelete: Restrict)
   plant           Plant            @relation(fields: [plantId], references: [id], onDelete: Restrict)
   tags            Tag[]
   connectionTests ConnectionTest[]
 
-  @@unique([gatewayId, code])
   @@unique([id, plantId])
   @@index([plantId])
   @@index([status, isActive])
@@ -264,20 +235,18 @@ model TagLatestValue {
   @@map("tag_latest_values")
 }
 
-/// Online/offline transitions of gateways and devices.
+/// Online/offline transitions of devices.
 model ConnectivityEvent {
   id         String             @id @default(uuid()) @db.Uuid
   entityType ConnectivityEntity @map("entity_type")
   plantId    String             @map("plant_id") @db.Uuid
-  gatewayId  String             @map("gateway_id") @db.Uuid
-  deviceId   String?            @map("device_id") @db.Uuid
+  deviceId   String             @map("device_id") @db.Uuid
   fromStatus ConnectivityStatus @map("from_status")
   toStatus   ConnectivityStatus @map("to_status")
   reason     String             @db.VarChar(64)
   occurredAt DateTime           @default(now()) @map("occurred_at") @db.Timestamptz(3)
 
   @@index([plantId, occurredAt(sort: Desc)])
-  @@index([gatewayId, occurredAt(sort: Desc)])
   @@index([deviceId, occurredAt(sort: Desc)])
   @@map("connectivity_events")
 }
@@ -315,16 +284,15 @@ enum ConnectionTestStatus {
   TIMED_OUT
 }
 
-/// Gateway-executed connection test of a device (or of unsaved settings). Steps arrive as MQTT events.
+/// Connection test of a saved device, executed by the device's agent. Steps arrive as MQTT events.
 model ConnectionTest {
   id            String               @id @default(uuid()) @db.Uuid
   plantId       String               @map("plant_id") @db.Uuid
-  gatewayId     String               @map("gateway_id") @db.Uuid
-  deviceId      String?              @map("device_id") @db.Uuid
+  deviceId      String               @map("device_id") @db.Uuid
   protocol      DeviceProtocol
   /// Settings that were tested (validated, defaults applied). Never contains secrets.
   config        Json                 @default("{}")
-  /// Read-only probe sent to the gateway (what the test reads).
+  /// Read-only probe sent to the device's agent (what the test reads).
   probe         Json                 @default("{}")
   status        ConnectionTestStatus @default(PENDING)
   steps         Json                 @default("[]")
@@ -339,12 +307,10 @@ model ConnectionTest {
   finishedAt    DateTime?            @map("finished_at") @db.Timestamptz(3)
   expiresAt     DateTime             @map("expires_at") @db.Timestamptz(3)
 
-  gateway     Gateway @relation(fields: [gatewayId, plantId], references: [id, plantId], onDelete: Cascade)
-  device      Device? @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  device      Device  @relation(fields: [deviceId, plantId], references: [id, plantId], onDelete: Cascade)
   requestedBy User?   @relation(fields: [requestedById], references: [id], onDelete: SetNull)
 
   @@index([deviceId, requestedAt(sort: Desc)])
-  @@index([gatewayId, requestedAt(sort: Desc)])
   @@index([status, expiresAt])
   @@map("connection_tests")
 }

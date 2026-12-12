@@ -2,8 +2,8 @@ import { z } from 'zod';
 import type { DeviceProtocol, TagDataType } from './enums.js';
 
 /**
- * Where a tag's value comes from on the device ("source"), per protocol family. The gateway uses it to poll the
- * device; the platform validates it and hands it to the gateway in the gateway configuration.
+ * Where a tag's value comes from on the device ("source"), per protocol family. The device's agent uses it to poll the
+ * device; the platform validates it and hands it to the device's agent in the device configuration.
  *
  *   Modbus (TCP and RTU): register type, address (0-based protocol address), value format, word order for 32-bit
  *                         values, optional bit of a 16-bit register, and linear scaling: value = raw × scale + offset
@@ -126,6 +126,8 @@ export const mqttTagSourceSchema = z
 export const tagSourceSchemas = {
   MODBUS_TCP: modbusTagSourceSchema,
   MODBUS_RTU: modbusTagSourceSchema,
+  RS232: modbusTagSourceSchema,
+  ETHERNET: modbusTagSourceSchema,
   OPC_UA: opcUaTagSourceSchema,
   MQTT: mqttTagSourceSchema,
 } as const satisfies Record<DeviceProtocol, z.ZodType>;
@@ -137,13 +139,14 @@ export const tagSourceTransportSchema = z
   .record(z.string().max(64), z.union([z.string().max(500), z.number(), z.boolean()]))
   .refine((m) => Object.keys(m).length <= 16, 'At most 16 source settings');
 
-/** Protocols whose gateway needs a source to poll a tag. MQTT devices publish values themselves. */
+/** Protocols that need a source to poll a tag. MQTT devices publish named values themselves. */
 export function tagSourceRequired(protocol: DeviceProtocol): boolean {
   return protocol !== 'MQTT';
 }
 
-/** Modbus TCP and RTU share register addressing, so tag sources stay valid when switching between them. */
-const sourceFamily = (p: DeviceProtocol) => (p === 'MODBUS_TCP' || p === 'MODBUS_RTU' ? 'MODBUS' : p);
+/** Modbus TCP, Ethernet, RS-485 and RS-232 share register addressing. */
+const isModbusFamily = (p: DeviceProtocol) => p === 'MODBUS_TCP' || p === 'MODBUS_RTU' || p === 'RS232' || p === 'ETHERNET';
+const sourceFamily = (p: DeviceProtocol) => (isModbusFamily(p) ? 'MODBUS' : p);
 export function sameSourceFamily(a: DeviceProtocol, b: DeviceProtocol): boolean {
   return sourceFamily(a) === sourceFamily(b);
 }
@@ -181,7 +184,7 @@ export function parseTagSource(
     if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') data[k] = v;
   }
   const issues: TagSourceIssue[] = [];
-  if (protocol === 'MODBUS_TCP' || protocol === 'MODBUS_RTU') {
+  if (isModbusFamily(protocol)) {
     const format = String(data.format);
     if (dataType === 'BOOLEAN' && format !== 'bool') issues.push({ path: 'format', message: 'Boolean tags need a coil, a discrete input or a register bit (format bool)' });
     if (dataType !== 'BOOLEAN' && format === 'bool') issues.push({ path: 'format', message: 'Format bool is for boolean tags' });
@@ -198,7 +201,9 @@ export function describeTagSource(protocol: DeviceProtocol, source: TagSource | 
   if (!source) return tagSourceRequired(protocol) ? 'Not mapped' : 'Tag key';
   switch (protocol) {
     case 'MODBUS_TCP':
-    case 'MODBUS_RTU': {
+    case 'MODBUS_RTU':
+    case 'RS232':
+    case 'ETHERNET': {
       const type = isRegisterType(source.registerType) ? MODBUS_REGISTER_LABELS[source.registerType] : String(source.registerType);
       const format = source.format;
       const parts = [`${type} ${String(source.address)}${source.bit === undefined ? '' : `.${String(source.bit)}`}`];

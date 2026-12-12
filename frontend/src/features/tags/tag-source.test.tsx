@@ -9,6 +9,9 @@ import { TagsTable } from './tags-table';
 
 const opcDevice: DeviceDto = { ...rtuDevice, id: '8b3c9d74-8c30-4e2e-9c65-2d3d2b8c3e23', code: 'PLC-01', name: 'Line PLC', protocol: 'OPC_UA', protocolConfig: { endpointUrl: 'opc.tcp://10.0.0.9:4840' } };
 const mqttDevice: DeviceDto = { ...rtuDevice, id: '9c4dae85-9d41-4f3f-8d76-3e4e3c9d4f34', code: 'SNS-01', name: 'Sensor', protocol: 'MQTT', protocolConfig: {} };
+const rs232Device: DeviceDto = { ...rtuDevice, id: '0d5ebf96-0e52-4a4a-8e87-4f5f4dae5a45', code: 'EM-232', name: 'Serial meter', protocol: 'RS232' };
+const ethernetDevice: DeviceDto = { ...rtuDevice, id: '1e6fc0a7-1f63-4b5b-9f98-5a6a5ebf6b56', code: 'EM-ETH', name: 'Ethernet meter', protocol: 'ETHERNET', protocolConfig: { host: '10.0.0.7', port: 9000, unitId: 1, timeoutMs: 1000 } };
+const allDevices = [rtuDevice, opcDevice, mqttDevice, rs232Device, ethernetDevice];
 const page = <T,>(data: T[]) => ({ data, meta: { page: 1, pageSize: 100, total: data.length, totalPages: 1 } });
 
 type Call = [string, RequestInit | undefined];
@@ -17,7 +20,9 @@ function stubApi(onWrite?: (url: string, init: RequestInit) => Response) {
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET';
     if (method !== 'GET') return onWrite ? onWrite(url, init!) : jsonResponse(201, { data: tag() });
-    if (url.startsWith('/api/v1/devices')) return jsonResponse(200, page([rtuDevice, opcDevice, mqttDevice]));
+    const byId = allDevices.find((d) => url.startsWith(`/api/v1/devices/${d.id}`));
+    if (byId) return jsonResponse(200, { data: byId });
+    if (url.startsWith('/api/v1/devices')) return jsonResponse(200, page(allDevices));
     return jsonResponse(200, page([]));
   });
   vi.stubGlobal('fetch', fetchMock);
@@ -102,6 +107,47 @@ describe('Tag source: fields per protocol', () => {
     expect(screen.queryByLabelText(/^Node ID/)).not.toBeInTheDocument();
     expect(screen.getByLabelText('Payload field')).toHaveAttribute('placeholder', 'Tag key');
     expect(screen.getByText("Field in the device's payload; leave empty to use the tag key")).toBeInTheDocument();
+  });
+});
+
+describe('Tag source: RS-232 and Ethernet', () => {
+  it('maps RS-232 tags like Modbus registers', async () => {
+    const fetchMock = await createFor(rs232Device);
+    expect(screen.getByText(/^RS-232 register the device agent polls for this value\.$/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Register type')).toHaveValue('holding');
+    expect(screen.getByLabelText('Value format')).toHaveValue('uint16');
+    expect(screen.queryByLabelText('Payload field')).not.toBeInTheDocument();
+
+    await save('Create tag');
+    expect(await screen.findByText('Address is required')).toBeInTheDocument();
+    expect(writes(fetchMock)).toHaveLength(0);
+
+    await type(/^Address/, '12');
+    await save('Create tag');
+    await waitFor(() => expect(writes(fetchMock)).toHaveLength(1));
+    expect(bodyOf(writes(fetchMock)[0])).toMatchObject({
+      deviceId: rs232Device.id,
+      source: { registerType: 'holding', address: 12, format: 'uint16', wordOrder: 'big', scale: 1, offset: 0 },
+    });
+  });
+
+  it('requires a Modbus register source for Ethernet tags', async () => {
+    const fetchMock = await createFor(ethernetDevice);
+    expect(screen.getByText(/^Ethernet \(Modbus over TCP\/IP\) register the device agent polls for this value\.$/)).toBeInTheDocument();
+    for (const label of ['Register type', 'Value format', 'Scale', 'Offset']) expect(screen.getByLabelText(label)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Payload field')).not.toBeInTheDocument();
+
+    await save('Create tag');
+    expect(await screen.findByText('Address is required')).toBeInTheDocument();
+    expect(writes(fetchMock)).toHaveLength(0);
+
+    await type(/^Address/, '30');
+    await save('Create tag');
+    await waitFor(() => expect(writes(fetchMock)).toHaveLength(1));
+    expect(bodyOf(writes(fetchMock)[0])).toMatchObject({
+      deviceId: ethernetDevice.id,
+      source: { registerType: 'holding', address: 30, format: 'uint16', wordOrder: 'big', scale: 1, offset: 0 },
+    });
   });
 });
 
@@ -194,7 +240,7 @@ describe('Tag source: saving', () => {
     const onOpenChange = vi.fn();
     renderWithProviders(<TagFormModal open onOpenChange={onOpenChange} tag={tag({ source: null })} />);
     expect(screen.getByText('Not mapped')).toBeInTheDocument();
-    expect(screen.getByText('The gateway cannot poll this tag until its source is set.')).toBeInTheDocument();
+    expect(screen.getByText('The device agent cannot poll this tag until its source is set.')).toBeInTheDocument();
     expect(screen.queryByLabelText(/^Address/)).not.toBeInTheDocument();
 
     await userEvent.setup().click(screen.getByRole('button', { name: 'Map source' }));
@@ -237,5 +283,16 @@ describe('TagsTable source column', () => {
     expect(screen.getByRole('columnheader', { name: 'Source' })).toBeInTheDocument();
     const cells = screen.getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('cell')[5]!.textContent);
     expect(cells).toEqual(['Holding register 0 · uint16 · × 0.1', 'Not mapped', 'Tag key', 'ns=2;s=Line1.Speed']);
+  });
+
+  it('flags unmapped RS-232 and Ethernet tags', () => {
+    const rows = [
+      tag({ key: 'a', source: null, device: { id: rs232Device.id, code: 'EM-232', name: 'Serial meter', protocol: 'RS232' } }),
+      tag({ id: IDS.otherTag, key: 'b', source: null, device: { id: ethernetDevice.id, code: 'EM-ETH', name: 'Ethernet meter', protocol: 'ETHERNET' } }),
+      tag({ id: '2c3d4e5f-6071-4829-93a4-b5c6d7e8f9a0', key: 'c', source: { registerType: 'holding', address: 5, format: 'uint16', wordOrder: 'big', scale: 1, offset: 0 }, device: { id: ethernetDevice.id, code: 'EM-ETH', name: 'Ethernet meter', protocol: 'ETHERNET' } }),
+    ];
+    renderWithProviders(<TagsTable rows={rows} loading={false} empty={null} onEdit={vi.fn()} canManage={false} />);
+    const cells = screen.getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('cell')[5]!.textContent);
+    expect(cells).toEqual(['Not mapped', 'Not mapped', 'Holding register 5 · uint16']);
   });
 });

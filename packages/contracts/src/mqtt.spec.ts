@@ -3,22 +3,18 @@ import { heartbeatPayloadSchema, parseTopic, telemetryPayloadSchema, topics } fr
 
 describe('MQTT topics', () => {
   it('round-trips telemetry, heartbeat and status topics', () => {
-    expect(parseTopic(topics.telemetry('PLANT-A', 'GW-001', 'EM-001'))).toEqual({
-      kind: 'telemetry',
-      plantCode: 'PLANT-A',
-      gatewayCode: 'GW-001',
-      deviceCode: 'EM-001',
-    });
-    expect(parseTopic(topics.heartbeat('PLANT-A', 'GW-001'))).toEqual({ kind: 'heartbeat', plantCode: 'PLANT-A', gatewayCode: 'GW-001' });
-    expect(parseTopic(topics.status('PLANT-A', 'GW-001'))?.kind).toBe('status');
+    expect(parseTopic(topics.telemetry('PLANT-A', 'EM-001'))).toEqual({ kind: 'telemetry', plantCode: 'PLANT-A', deviceCode: 'EM-001' });
+    expect(parseTopic(topics.heartbeat('PLANT-A', 'EM-001'))).toEqual({ kind: 'heartbeat', plantCode: 'PLANT-A', deviceCode: 'EM-001' });
+    expect(parseTopic(topics.status('PLANT-A', 'EM-001'))?.kind).toBe('status');
+    expect(parseTopic(topics.diagnosticsResponse('PLANT-A', 'EM-001'))?.kind).toBe('diagnostics');
   });
 
   it('rejects topics outside the namespace or with invalid segments', () => {
-    expect(parseTopic('industrix/v2/PLANT-A/GW-001/heartbeat')).toBeNull();
-    expect(parseTopic('industrix/v1/PLANT-A/GW-001/EM-001/heartbeat')).toBeNull();
-    expect(parseTopic('industrix/v1/P/GW-001/heartbeat')).toBeNull();
-    expect(parseTopic('industrix/v1/PLANT A/GW-001/heartbeat')).toBeNull();
-    expect(parseTopic('other/v1/PLANT-A/GW-001/heartbeat')).toBeNull();
+    expect(parseTopic('industrix/v2/PLANT-A/EM-001/heartbeat')).toBeNull();
+    expect(parseTopic('industrix/v1/PLANT-A/EM-001/extra/heartbeat')).toBeNull();
+    expect(parseTopic('industrix/v1/P/EM-001/heartbeat')).toBeNull();
+    expect(parseTopic('industrix/v1/PLANT A/EM-001/heartbeat')).toBeNull();
+    expect(parseTopic('other/v1/PLANT-A/EM-001/heartbeat')).toBeNull();
   });
 });
 
@@ -39,8 +35,8 @@ describe('MQTT payloads', () => {
     ).toBe(false);
   });
 
-  it('validates heartbeat device entries', () => {
-    expect(heartbeatPayloadSchema.safeParse({ ts: '2026-12-10T10:00:00Z', devices: [{ device: 'EM-001', connected: true }] }).success).toBe(true);
-    expect(heartbeatPayloadSchema.safeParse({ ts: '2026-12-10T10:00:00Z', devices: [{ device: 'x', connected: true }] }).success).toBe(false);
+  it('accepts a heartbeat with optional uptime and firmware', () => {
+    expect(heartbeatPayloadSchema.safeParse({ ts: '2026-12-10T10:00:00Z', uptimeSeconds: 10, firmwareVersion: '1.2.0' }).success).toBe(true);
+    expect(heartbeatPayloadSchema.safeParse({ ts: '2026-12-10T10:00:00Z', uptimeSeconds: -1 }).success).toBe(false);
   });
 });

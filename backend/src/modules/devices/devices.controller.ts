@@ -29,7 +29,7 @@ export class DevicesController {
 
   @Roles('ADMIN')
   @Post()
-  @ApiOperation({ summary: 'Register a device (PLC, energy meter, sensor) under a gateway' })
+  @ApiOperation({ summary: 'Register a device (PLC, energy meter, sensor). The response contains its MQTT credentials exactly once.' })
   async create(@Body({ schema: createDeviceSchema }) body: CreateDeviceInput, @CurrentUser() actor: AuthenticatedUser, @ReqMeta() meta: RequestMeta) {
     return { data: await this.devices.create(body, actor, meta) };
   }
@@ -48,6 +48,14 @@ export class DevicesController {
     @ReqMeta() meta: RequestMeta,
   ) {
     return { data: await this.devices.update(id, body, actor, meta) };
+  }
+
+  @Roles('ADMIN')
+  @Post(':id/rotate-credentials')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Issue a new device secret (returned once); the old one stops working immediately' })
+  async rotate(@Param('id', { schema: idParamSchema }) id: string, @CurrentUser() actor: AuthenticatedUser, @ReqMeta() meta: RequestMeta) {
+    return { data: await this.devices.rotateCredentials(id, actor, meta) };
   }
 
   @Roles('ADMIN')

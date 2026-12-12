@@ -17,7 +17,7 @@ describe('telemetry persistence (PostgreSQL/TimescaleDB)', () => {
     await resetData(t.prisma);
     await createUser(t, { ...ADMIN, role: 'ADMIN' });
     const { token } = await login(t, ADMIN.email, ADMIN.password);
-    topo = await createTopology(t, token, { plant: 'PERSIST', gateway: 'GW-PERSIST', device: 'EM-1' });
+    topo = await createTopology(t, token, { plant: 'PERSIST', device: 'EM-1' });
   });
 
   it('is idempotent: re-inserting the same readings stores nothing new', async () => {

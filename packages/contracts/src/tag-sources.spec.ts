@@ -87,6 +87,15 @@ describe('required-field messages', () => {
   it('uses a readable fallback for other missing fields', () => {
     const r = createDeviceSchema.safeParse({});
     expect(r.success).toBe(false);
-    expect(r.error?.issues.every((i) => i.message === 'This field is required' || i.message === 'Select a gateway')).toBe(true);
+    expect(r.error?.issues.every((i) => i.message === 'This field is required' || i.message === 'Select a plant')).toBe(true);
+  });
+});
+
+describe('Ethernet tag sources', () => {
+  it('maps Ethernet tags to registers like Modbus TCP and requires a source', () => {
+    expect(tagSourceRequired('ETHERNET')).toBe(true);
+    expect(parseTagSource('ETHERNET', 'FLOAT', { registerType: 'holding', address: 100, format: 'float32' }).success).toBe(true);
+    expect(parseTagSource('ETHERNET', 'FLOAT', {}).success).toBe(false);
+    expect(sameSourceFamily('ETHERNET', 'MODBUS_TCP')).toBe(true);
   });
 });

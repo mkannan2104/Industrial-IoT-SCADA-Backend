@@ -15,7 +15,7 @@ const LIST_KEY = [...qk.connectionTests.root, 'list'] as const;
 
 /**
  * Starts connection tests and tracks which run is shown. `run` posts a new test; `show` displays an existing run
- * (from the history, or the test already running on the gateway).
+ * (from the history, or the test already running on the device).
  */
 export function useConnectionTestRunner() {
   const qc = useQueryClient();

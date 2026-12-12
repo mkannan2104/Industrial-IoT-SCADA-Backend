@@ -45,7 +45,7 @@ const FRIENDLY: Record<string, string> = {
   SESSION_INVALID: 'Your session has ended. Sign in again.',
   TOKEN_INVALID: 'Your session has ended. Sign in again.',
   FORBIDDEN: 'You do not have permission to do this.',
-  BROKER_UNAVAILABLE: 'The MQTT broker is unavailable, so gateway credentials could not be changed. Try again shortly.',
+  BROKER_UNAVAILABLE: 'The MQTT broker is unavailable, so device credentials could not be changed. Try again shortly.',
 };
 
 export function errorMessage(err: unknown): string {
