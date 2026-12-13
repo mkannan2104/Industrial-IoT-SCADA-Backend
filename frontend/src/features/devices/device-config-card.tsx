@@ -19,27 +19,28 @@ interface ConfigWarning {
   message: string;
 }
 
-/** True when the device's agent will poll the tag: protocols that need a source skip tags that are not mapped. */
+/** True when the collector or agent will poll the tag: protocols that need a source skip tags that are not mapped. */
 export function isPlanned(config: DeviceConfigDto, tag: DeviceConfigTag): boolean {
   return config.isActive && config.protocolConfig !== null && (tag.source !== null || !tagSourceRequired(config.protocol));
 }
 
-/** What the device's agent skips or must not do: deactivated device, incomplete settings, unmapped tags. */
+/** What the collector or agent skips or must not do: deactivated device, incomplete settings, unmapped tags. */
 export function configWarnings(config: DeviceConfigDto): ConfigWarning[] {
+  const reader = config.collection === 'PLATFORM' ? 'the collector' : 'the agent';
   const warnings: ConfigWarning[] = [];
-  if (!config.isActive) warnings.push({ key: 'inactive', message: "the device is deactivated — its agent must not poll" });
-  if (config.protocolConfig === null) warnings.push({ key: 'settings', message: "protocol settings incomplete — the agent does not poll this device" });
+  if (!config.isActive) warnings.push({ key: 'inactive', message: `the device is deactivated — ${reader} does not poll it` });
+  if (config.protocolConfig === null) warnings.push({ key: 'settings', message: `protocol settings incomplete — ${reader} does not poll this device` });
   if (tagSourceRequired(config.protocol)) {
     for (const t of config.tags) {
-      if (t.source === null) warnings.push({ key: `tag:${t.key}`, message: `tag ${t.key} is not mapped — the agent skips it` });
+      if (t.source === null) warnings.push({ key: `tag:${t.key}`, message: `tag ${t.key} is not mapped — ${reader} skips it` });
     }
   }
   return warnings;
 }
 
 /**
- * Read-only view of the configuration the device's agent downloads (protocol settings and active tags with their
- * sources), with what the agent will skip. Lives under the devices query root, so device and tag changes in the
+ * Read-only view of the configuration the platform collector or the remote agent polls with (protocol settings and
+ * active tags with their sources), with what it will skip. Lives under the devices query root, so device and tag changes in the
  * console refresh it; the button refetches on demand.
  */
 export function DeviceConfigCard({ deviceId }: { deviceId: string }) {
@@ -71,6 +72,7 @@ export function DeviceConfigCard({ deviceId }: { deviceId: string }) {
             { label: 'Version', value: <span className="font-mono" title={config.version}>{config.version.slice(0, 12)}</span> },
             { label: 'Generated', value: formatDateTime(config.generatedAt) },
             { label: 'Protocol', value: PROTOCOL_LABELS[config.protocol] },
+            { label: 'Read by', value: config.collection === 'PLATFORM' ? 'Platform collector' : 'Remote agent' },
             { label: 'Planned tags', value: <span className="tabular">{planned.length} of {config.tags.length}</span> },
           ]}
         />
@@ -105,7 +107,13 @@ export function DeviceConfigCard({ deviceId }: { deviceId: string }) {
   return (
     <Card
       title="Device configuration"
-      description="The device's agent downloads this configuration and is notified over MQTT when it changes."
+      description={
+        !q.data
+          ? 'Protocol settings and active tags the device is polled with.'
+          : q.data.collection === 'REMOTE_AGENT'
+            ? "The device's remote agent downloads this configuration and is notified over MQTT when it changes."
+            : 'The platform collector polls the device with this configuration and is notified over MQTT when it changes.'
+      }
       actions={refresh}
     >
       {body}

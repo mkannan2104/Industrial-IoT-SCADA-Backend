@@ -19,20 +19,29 @@ function stubApi(config = deviceConfig()) {
 const configCalls = (fetchMock: ReturnType<typeof stubApi>) => (fetchMock.mock.calls as unknown as [string][]).filter(([u]) => u.includes('/config'));
 
 describe('DeviceConfigCard', () => {
-  it('summarises the configuration, lists planned tags and what the agent skips', async () => {
+  it('summarises the configuration, lists planned tags and what the collector skips', async () => {
     stubApi();
     renderWithProviders(<DeviceConfigCard deviceId={IDS.device} />);
-    expect(screen.getByText("The device's agent downloads this configuration and is notified over MQTT when it changes.")).toBeInTheDocument();
     expect(await screen.findByText('3f9a1c7e5b2d')).toBeInTheDocument();
+    expect(screen.getByText('The platform collector polls the device with this configuration and is notified over MQTT when it changes.')).toBeInTheDocument();
+    expect(screen.getByText('Read by').nextElementSibling).toHaveTextContent('Platform collector');
     expect(screen.getByText('Planned tags', { selector: 'dt' }).nextElementSibling).toHaveTextContent('1 of 2');
     expect(screen.getByText('Protocol').nextElementSibling).toHaveTextContent('RS-485 (Modbus RTU)');
 
     expect(screen.getByText('1 item needs attention')).toBeInTheDocument();
     const items = within(screen.getByRole('list', { name: 'Configuration warnings' })).getAllByRole('listitem');
-    expect(items.map((i) => i.textContent)).toEqual(['tag current is not mapped — the agent skips it']);
+    expect(items.map((i) => i.textContent)).toEqual(['tag current is not mapped — the collector skips it']);
     const table = screen.getByRole('table', { name: 'Planned tags' });
     expect(within(table).getByText('voltage')).toBeInTheDocument();
     expect(within(table).queryByText('current')).not.toBeInTheDocument();
+  });
+
+  it('describes the configuration of a remote-agent device as downloaded by its agent', async () => {
+    stubApi(deviceConfig({ collection: 'REMOTE_AGENT' }));
+    renderWithProviders(<DeviceConfigCard deviceId={IDS.device} />);
+    expect(await screen.findByText("The device's remote agent downloads this configuration and is notified over MQTT when it changes.")).toBeInTheDocument();
+    expect(screen.getByText('Read by').nextElementSibling).toHaveTextContent('Remote agent');
+    expect(screen.getByText('tag current is not mapped — the agent skips it')).toBeInTheDocument();
   });
 
   it('warns about incomplete settings and a deactivated device', async () => {

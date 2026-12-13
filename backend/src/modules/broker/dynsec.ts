@@ -23,6 +23,9 @@ export const deviceRoleName = (deviceCode: string) => `industrix-device-${device
 /** Role of the backend service account that allows it to send connection-test requests and configuration notices to devices. */
 export const SERVICE_ROLE = 'industrix-service';
 
+/** Role of the platform collector's service account (publishes PLATFORM device data on its own namespace only). */
+export const COLLECTOR_ROLE = 'industrix-collector';
+
 export interface DynsecAcl {
   acltype: 'publishClientSend' | 'publishClientReceive' | 'subscribePattern' | 'subscribeLiteral' | 'unsubscribePattern';
   topic: string;
@@ -39,3 +42,6 @@ export const getRoleDataSchema = z.object({
 export const getClientDataSchema = z.object({
   client: z.object({ username: z.string(), roles: z.array(z.object({ rolename: z.string(), priority: z.number().optional() })).default([]) }),
 });
+
+export const listClientsDataSchema = z.object({ clients: z.array(z.union([z.string(), z.object({ username: z.string() })])).default([]) });
+export const listRolesDataSchema = z.object({ roles: z.array(z.union([z.string(), z.object({ rolename: z.string() })])).default([]) });

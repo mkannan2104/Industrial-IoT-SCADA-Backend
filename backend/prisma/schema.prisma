@@ -55,6 +55,12 @@ enum ConnectivityEntity {
   DEVICE
 }
 
+/// Who reads the equipment: the platform collector (direct connection) or an agent near the equipment.
+enum DataCollection {
+  PLATFORM
+  REMOTE_AGENT
+}
+
 model User {
   id           String    @id @default(uuid()) @db.Uuid
   /// Stored lower-cased.
@@ -110,9 +116,10 @@ model Plant {
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  assignments PlantAssignment[]
-  devices     Device[]
-  tags        Tag[]
+  assignments     PlantAssignment[]
+  devices         Device[]
+  tags            Tag[]
+  connectionTests ConnectionTest[]
 
   @@map("plants")
 }
@@ -131,7 +138,9 @@ model PlantAssignment {
   @@map("plant_assignments")
 }
 
-/// A piece of equipment and its own MQTT identity: the code is the MQTT username, the secret is generated once.
+/// A piece of equipment. PLATFORM devices are read by the platform collector and have no credentials;
+/// REMOTE_AGENT devices are their own MQTT identity (code = MQTT username, secret generated once).
+/// CHECK devices_collection_credentials: REMOTE_AGENT rows have secret_hash and credentials_issued_at, PLATFORM rows neither.
 model Device {
   id                    String             @id @default(uuid()) @db.Uuid
   plantId               String             @map("plant_id") @db.Uuid
@@ -145,6 +154,7 @@ model Device {
   model                 String?            @db.VarChar(120)
   serialNumber          String?            @map("serial_number") @db.VarChar(120)
   protocolConfig        Json               @default("{}") @map("protocol_config")
+  collection            DataCollection     @default(PLATFORM)
   isActive              Boolean            @default(true) @map("is_active")
   status                ConnectivityStatus @default(UNKNOWN)
   lastSeenAt            DateTime?          @map("last_seen_at") @db.Timestamptz(3)
@@ -155,9 +165,9 @@ model Device {
   metadata              Json               @default("{}")
   /// Last values reported in heartbeats (firmware, uptime).
   reported              Json               @default("{}")
-  /// SHA-256 of the high-entropy generated secret, used by HTTP ingestion. The broker keeps its own salted hash.
-  secretHash            String             @map("secret_hash") @db.Char(64)
-  credentialsIssuedAt   DateTime           @map("credentials_issued_at") @db.Timestamptz(3)
+  /// SHA-256 of the high-entropy generated secret (REMOTE_AGENT only), used over HTTP. The broker keeps its own salted hash.
+  secretHash            String?            @map("secret_hash") @db.Char(64)
+  credentialsIssuedAt   DateTime?          @map("credentials_issued_at") @db.Timestamptz(3)
   createdAt             DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt             DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -168,6 +178,7 @@ model Device {
   @@unique([id, plantId])
   @@index([plantId])
   @@index([status, isActive])
+  @@index([collection])
   @@map("devices")
 }
 
@@ -284,33 +295,43 @@ enum ConnectionTestStatus {
   TIMED_OUT
 }
 
-/// Connection test of a saved device, executed by the device's agent. Steps arrive as MQTT events.
+/// Who ran a connection test.
+enum ConnectionTestExecutor {
+  COLLECTOR
+  AGENT
+}
+
+/// Connection test, executed by the platform collector (PLATFORM devices and unsaved settings) or by the device's
+/// remote agent. Steps arrive as MQTT events. device_id is null for tests of unsaved settings (collector only).
 model ConnectionTest {
-  id            String               @id @default(uuid()) @db.Uuid
-  plantId       String               @map("plant_id") @db.Uuid
-  deviceId      String               @map("device_id") @db.Uuid
+  id            String                 @id @default(uuid()) @db.Uuid
+  plantId       String                 @map("plant_id") @db.Uuid
+  deviceId      String?                @map("device_id") @db.Uuid
+  executedBy    ConnectionTestExecutor @default(AGENT) @map("executed_by")
   protocol      DeviceProtocol
   /// Settings that were tested (validated, defaults applied). Never contains secrets.
-  config        Json                 @default("{}")
+  config        Json                   @default("{}")
   /// Read-only probe sent to the device's agent (what the test reads).
-  probe         Json                 @default("{}")
-  status        ConnectionTestStatus @default(PENDING)
-  steps         Json                 @default("[]")
-  summary       String?              @db.VarChar(500)
-  errorCode     String?              @map("error_code") @db.VarChar(64)
-  errorMessage  String?              @map("error_message") @db.VarChar(500)
-  errorHint     String?              @map("error_hint") @db.VarChar(1000)
-  metrics       Json                 @default("{}")
-  requestedById String?              @map("requested_by_id") @db.Uuid
-  requestedAt   DateTime             @default(now()) @map("requested_at") @db.Timestamptz(3)
-  acceptedAt    DateTime?            @map("accepted_at") @db.Timestamptz(3)
-  finishedAt    DateTime?            @map("finished_at") @db.Timestamptz(3)
-  expiresAt     DateTime             @map("expires_at") @db.Timestamptz(3)
+  probe         Json                   @default("{}")
+  status        ConnectionTestStatus   @default(PENDING)
+  steps         Json                   @default("[]")
+  summary       String?                @db.VarChar(500)
+  errorCode     String?                @map("error_code") @db.VarChar(64)
+  errorMessage  String?                @map("error_message") @db.VarChar(500)
+  errorHint     String?                @map("error_hint") @db.VarChar(1000)
+  metrics       Json                   @default("{}")
+  requestedById String?                @map("requested_by_id") @db.Uuid
+  requestedAt   DateTime               @default(now()) @map("requested_at") @db.Timestamptz(3)
+  acceptedAt    DateTime?              @map("accepted_at") @db.Timestamptz(3)
+  finishedAt    DateTime?              @map("finished_at") @db.Timestamptz(3)
+  expiresAt     DateTime               @map("expires_at") @db.Timestamptz(3)
 
-  device      Device  @relation(fields: [deviceId, plantId], references: [id, plantId], onDelete: Cascade)
+  device      Device? @relation(fields: [deviceId, plantId], references: [id, plantId], onDelete: Cascade)
+  plant       Plant   @relation(fields: [plantId], references: [id], onDelete: Cascade)
   requestedBy User?   @relation(fields: [requestedById], references: [id], onDelete: SetNull)
 
   @@index([deviceId, requestedAt(sort: Desc)])
   @@index([status, expiresAt])
+  @@index([executedBy, status])
   @@map("connection_tests")
 }

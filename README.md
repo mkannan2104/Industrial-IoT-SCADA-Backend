@@ -10,6 +10,7 @@ data in TimescaleDB and shows it live in a web console with role-based plant acc
 | Backend | NestJS 12 modular monolith, Prisma 7, PostgreSQL 17 + TimescaleDB, Mosquitto 2.1 (dynamic security), Socket.IO |
 | Console | Next.js 16, React Query, Recharts, Lucide icons |
 | Shared | `packages/contracts`: Zod schemas, DTOs, MQTT topics, socket events used by every package |
+| Agent | `agent/`: reads the equipment and publishes its values (Modbus, serial, OPC UA) |
 | Tooling | npm workspaces, TypeScript 6, oxlint / ESLint, Vitest + Supertest, Docker Compose |
 
 ## Features
@@ -64,8 +65,17 @@ Then open:
 
 All ports are bound to `127.0.0.1`.
 
-Create plants, devices and tags in the console. Run your own agent software for each device with the device
-code and secret shown at creation (see [docs/MQTT.md](docs/MQTT.md)).
+Create plants, devices and tags in the console. The credentials shown once when a device is created start its
+**agent**, the program in [`agent/`](agent/) that reads the equipment (Modbus TCP, Ethernet, RS-485, RS-232 or OPC UA,
+read-only) and publishes the values:
+
+```bash
+INDUSTRIX_API_URL=http://localhost:4000 INDUSTRIX_MQTT_URL=mqtt://localhost:1883 \
+INDUSTRIX_DEVICE_CODE=EM-001 INDUSTRIX_DEVICE_SECRET=... npm run agent
+```
+
+Options, Docker (`docker compose --profile agent up -d agent`), serial ports and troubleshooting are in
+[docs/AGENT.md](docs/AGENT.md); the message formats are in [docs/MQTT.md](docs/MQTT.md).
 
 ## Local development
 
@@ -98,11 +108,12 @@ Last full run, 2026-12-10, on macOS with Node 26:
 
 | Suite | Result |
 |---|---|
-| Contracts unit | 39 passed |
-| Backend unit | 55 passed |
+| Contracts unit | 40 passed |
+| Backend unit | 56 passed |
 | Backend integration (real TimescaleDB + Mosquitto) | 43 passed |
-| Backend e2e | 50 passed |
-| Console unit | 115 passed |
+| Backend e2e | 52 passed |
+| Console unit | 119 passed |
+| Agent unit | 120 passed |
 | Lint, typecheck, build in all workspaces | pass |
 | `docker compose up --build` | All 4 services healthy, containers run as non-root |
 

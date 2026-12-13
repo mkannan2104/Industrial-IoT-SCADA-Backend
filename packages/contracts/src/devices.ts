@@ -9,12 +9,14 @@ import {
 } from './common.js';
 import {
   CONNECTIVITY_STATUSES,
+  DATA_COLLECTION_MODES,
   DEVICE_PROTOCOLS,
   DEVICE_TYPES,
   DEVICE_TYPE_PROTOCOLS,
   PROTOCOL_LABELS,
   protocolSupportedByType,
   type ConnectivityStatus,
+  type DataCollectionMode,
   type DeviceProtocol,
   type DeviceType,
 } from './enums.js';
@@ -56,7 +58,7 @@ function checkProtocolForType(v: { type?: DeviceType; protocol?: DeviceProtocol 
 
 export const createDeviceSchema = z.object({
   plantId: z.uuid('Select a plant'),
-  /** Globally unique; also the device's MQTT username and part of its topics. Immutable. */
+  /** Globally unique; part of the device's MQTT topics (and its MQTT username with a remote agent). Immutable. */
   code: codeSchema,
   name: nameSchema,
   description: descriptionSchema.optional(),
@@ -66,6 +68,8 @@ export const createDeviceSchema = z.object({
   model: optionalText(120).optional(),
   serialNumber: optionalText(120).optional(),
   protocolConfig: protocolConfigSchema.default({}),
+  /** Who reads the equipment; the platform collector unless the device is out of the server's reach. */
+  collection: z.enum(DATA_COLLECTION_MODES).default('PLATFORM'),
   /** Overrides the platform default offline timeout. */
   offlineTimeoutSeconds: offlineTimeoutSchema.optional(),
   /** Operator-maintained notes (location, panel, firmware...). String values only. */
@@ -73,7 +77,10 @@ export const createDeviceSchema = z.object({
 }).superRefine(checkProtocolForType).superRefine(checkProtocolConfig);
 export type CreateDeviceInput = z.infer<typeof createDeviceSchema>;
 
-/** Device code and plant are immutable because they are part of the device's MQTT identity and topics. */
+/**
+ * Device code and plant are immutable because they are part of the device's MQTT topics. The collection mode is
+ * changed with POST /devices/:id/collection (it issues or revokes credentials).
+ */
 export const updateDeviceSchema = z
   .object({
     name: nameSchema,
@@ -93,11 +100,15 @@ export const updateDeviceSchema = z
   .superRefine(checkProtocolConfig);
 export type UpdateDeviceInput = z.infer<typeof updateDeviceSchema>;
 
+export const changeCollectionSchema = z.object({ collection: z.enum(DATA_COLLECTION_MODES) }).strict();
+export type ChangeCollectionInput = z.infer<typeof changeCollectionSchema>;
+
 export const DEVICE_SORT_FIELDS = ['code', 'name', 'lastSeenAt', 'createdAt'] as const;
 export const listDevicesQuerySchema = paginationQuerySchema.extend({
   plantId: z.uuid().optional(),
   type: z.enum(DEVICE_TYPES).optional(),
   protocol: z.enum(DEVICE_PROTOCOLS).optional(),
+  collection: z.enum(DATA_COLLECTION_MODES).optional(),
   status: z.enum(CONNECTIVITY_STATUSES).optional(),
   isActive: queryBoolean.optional(),
   sortBy: z.enum(DEVICE_SORT_FIELDS).default('code'),
@@ -116,6 +127,7 @@ export interface DeviceDto {
   serialNumber: string | null;
   /** Validated settings for `protocol`, defaults applied (see protocols.ts). */
   protocolConfig: ProtocolConfig;
+  collection: DataCollectionMode;
   plant: { id: string; code: string; name: string };
   status: ConnectivityStatus;
   isActive: boolean;
@@ -124,13 +136,14 @@ export interface DeviceDto {
   offlineTimeoutSeconds: number | null;
   effectiveOfflineTimeoutSeconds: number;
   metadata: Record<string, string>;
-  credentialsIssuedAt: string;
+  /** Only remote-agent devices have credentials. */
+  credentialsIssuedAt: string | null;
   tagCount: number;
   createdAt: string;
   updatedAt: string;
 }
 
-/** Returned exactly once, on creation or rotation. The secret is never retrievable again. */
+/** Remote-agent credentials, returned exactly once (creation, switch to REMOTE_AGENT, rotation). Never retrievable again. */
 export interface DeviceCredentials {
   username: string;
   password: string;
@@ -142,6 +155,12 @@ export interface DeviceCredentials {
 export interface DeviceWithCredentials {
   device: DeviceDto;
   credentials: DeviceCredentials;
+}
+
+/** POST /devices and POST /devices/:id/collection: credentials are issued only for REMOTE_AGENT devices. */
+export interface DeviceSaveResult {
+  device: DeviceDto;
+  credentials: DeviceCredentials | null;
 }
 
 export interface ConnectivityEventDto {

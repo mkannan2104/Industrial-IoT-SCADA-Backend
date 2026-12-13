@@ -39,7 +39,7 @@ export function ConnectionTestHistory({ deviceId, onOpen }: { deviceId: string; 
       loading={q.isLoading}
       rowKey={(t) => t.id}
       onRowClick={onOpen}
-      empty={<EmptyState title="No connection tests yet" description="Tests run through the device's agent and check that it can reach the equipment." className="py-8" />}
+      empty={<EmptyState title="No connection tests yet" description="Tests check with read-only requests that the equipment can be reached." className="py-8" />}
       columns={[
         { key: 'status', header: 'Result', cell: (t) => <StatusBadge kind="diagnostic" value={t.status} /> },
         { key: 'at', header: 'Requested', cell: (t) => <span className="tabular whitespace-nowrap">{formatDateTime(t.requestedAt)}</span> },

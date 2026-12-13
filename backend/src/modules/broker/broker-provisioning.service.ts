@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import mqtt, { type MqttClient } from 'mqtt';
-import { topics } from '@industrix/contracts';
+import { COLLECTOR_TOPIC_ROOT, collectorTopics, topics } from '@industrix/contracts';
 import { APP_CONFIG } from '../../config/config.module.js';
 import type { AppConfig } from '../../config/app-config.js';
 import { AppException, Errors } from '../../common/http/app-exception.js';
 import { sleep } from '../../common/utils/backoff.js';
 import {
+  COLLECTOR_ROLE,
   DYNSEC_RESPONSE_TOPIC,
   DYNSEC_TOPIC,
   SERVICE_ROLE,
@@ -14,6 +15,8 @@ import {
   deviceRoleName,
   getClientDataSchema,
   getRoleDataSchema,
+  listClientsDataSchema,
+  listRolesDataSchema,
   type DynsecAcl,
   type DynsecCommand,
   type DynsecResponse,
@@ -33,17 +36,38 @@ export function deviceAcls(plantCode: string, deviceCode: string): DynsecAcl[] {
   ];
 }
 
-/** The backend may publish connection-test requests and configuration notices to any device, nothing else outside $CONTROL. */
+/**
+ * The backend may publish connection-test requests and configuration notices to any remote-agent device and to the
+ * platform collector, nothing else outside $CONTROL.
+ */
 export const SERVICE_ACLS: DynsecAcl[] = [
   { acltype: 'publishClientSend', topic: topics.diagnosticsRequest('+', '+'), priority: 0, allow: true },
   { acltype: 'publishClientSend', topic: topics.config('+', '+'), priority: 0, allow: true },
+  { acltype: 'publishClientSend', topic: collectorTopics.config, priority: 0, allow: true },
+  { acltype: 'publishClientSend', topic: collectorTopics.diagnosticsRequest, priority: 0, allow: true },
 ];
+
+/**
+ * Platform collector role: publishes PLATFORM device data, its own status and test results on the collector
+ * namespace only, and subscribes only to the two platform → collector topics. It has no right on device topics
+ * (industrix/v1/...), so it can never impersonate a remote-agent device, and devices cannot publish here.
+ */
+export const COLLECTOR_ACLS: DynsecAcl[] = [
+  ...[`${COLLECTOR_TOPIC_ROOT}/+/+/telemetry`, `${COLLECTOR_TOPIC_ROOT}/+/+/status`, collectorTopics.status, collectorTopics.diagnosticsResponse].map(
+    (topic): DynsecAcl => ({ acltype: 'publishClientSend', topic, priority: 0, allow: true }),
+  ),
+  ...[collectorTopics.config, collectorTopics.diagnosticsRequest].map((topic): DynsecAcl => ({ acltype: 'subscribePattern', topic, priority: 0, allow: true })),
+];
+
+const sameAcl = (a: { acltype: string; topic: string; allow: boolean }, b: { acltype: string; topic: string; allow: boolean }) =>
+  a.acltype === b.acltype && a.topic === b.topic && a.allow === b.allow;
 
 const COMMAND_TIMEOUT_MS = 5_000;
 const CONNECT_WAIT_MS = 3_000;
 const MAX_PENDING = 256;
 const RESPONSIVE_ATTEMPTS = 10;
 const RESPONSIVE_PROBE_MS = 1_000;
+const SERVICE_ROLE_ATTEMPTS = 3;
 
 export class BrokerCommandError extends Error {
   constructor(
@@ -67,8 +91,18 @@ export class BrokerProvisioningService implements OnModuleInit, OnModuleDestroy 
   /** Devices whose role is known to carry the current ACL set (avoids repeated role reads). */
   private readonly verifiedDeviceRoles = new Set<string>();
   private serviceRoleReady: Promise<void> | null = null;
+  /** True while the service role is being granted (the grant itself makes the broker reconnect the session). */
+  private granting = false;
+  private everConnected = false;
+  private readonly reconnectListeners = new Set<() => void>();
 
   constructor(@Inject(APP_CONFIG) private readonly config: AppConfig) {}
+
+  /** Called after the provisioning session re-connects (e.g. a broker restart); not on the first connection. */
+  onReconnect(listener: () => void): () => void {
+    this.reconnectListeners.add(listener);
+    return () => this.reconnectListeners.delete(listener);
+  }
 
   onModuleInit(): void {
     const client = mqtt.connect(this.config.mqtt.url, {
@@ -85,6 +119,13 @@ export class BrokerProvisioningService implements OnModuleInit, OnModuleDestroy 
       client.subscribe(DYNSEC_RESPONSE_TOPIC, { qos: 1 }, (err) => {
         if (err) this.logger.error({ err }, 'Failed to subscribe to dynamic-security responses');
       });
+      const reconnected = this.everConnected;
+      this.everConnected = true;
+      if (!reconnected || this.granting) return;
+      // The broker may have lost its state (e.g. restarted without persistence): verify the service role again
+      // before the next command, and let identities that must always exist be re-provisioned.
+      this.serviceRoleReady = null;
+      for (const listener of this.reconnectListeners) listener();
     });
     client.on('error', (err) => this.logger.warn({ err: err.message }, 'Provisioning connection error'));
     client.on('offline', () => this.logger.warn('Provisioning connection offline'));
@@ -120,6 +161,44 @@ export class BrokerProvisioningService implements OnModuleInit, OnModuleDestroy 
     }
   }
 
+  /**
+   * Removes a device's broker client and role (device switched to PLATFORM collection, or a leftover identity).
+   * Idempotent: a missing client or role is not an error.
+   */
+  async removeDevice(deviceCode: string): Promise<void> {
+    await this.run({ command: 'deleteClient', username: deviceCode }, ['Client not found']);
+    await this.run({ command: 'deleteRole', rolename: deviceRoleName(deviceCode) }, ['Role not found']);
+    this.verifiedDeviceRoles.delete(deviceCode);
+  }
+
+  /**
+   * Creates (or repairs) the platform collector's broker client with exactly the collector role. The password is
+   * reset to COLLECTOR_PASSWORD each time, so rotating the variable and restarting the backend rotates it.
+   */
+  async ensureCollector(): Promise<void> {
+    const { username, password } = this.config.collector;
+    await this.syncRole(COLLECTOR_ROLE, 'INDUSTRIX platform collector: PLATFORM device data and connection tests', COLLECTOR_ACLS);
+    const roles = [{ rolename: COLLECTOR_ROLE, priority: 0 }];
+    const created = await this.run(
+      { command: 'createClient', username, password, textname: 'INDUSTRIX platform collector', roles },
+      ['Client already exists'],
+    );
+    if (created.error) {
+      await this.run({ command: 'modifyClient', username, password, roles, groups: [] });
+      await this.run({ command: 'enableClient', username });
+    }
+  }
+
+  /** Usernames of all broker clients and names of all roles (for reconciliation). */
+  async listIdentities(): Promise<{ clients: Set<string>; roles: Set<string> }> {
+    const clients = listClientsDataSchema.parse((await this.run({ command: 'listClients', verbose: false, count: -1, offset: 0 })).data).clients;
+    const roles = listRolesDataSchema.parse((await this.run({ command: 'listRoles', verbose: false, count: -1, offset: 0 })).data).roles;
+    return {
+      clients: new Set(clients.map((c) => (typeof c === 'string' ? c : c.username))),
+      roles: new Set(roles.map((r) => (typeof r === 'string' ? r : r.rolename))),
+    };
+  }
+
   /** Adds ACLs that roles created by older versions lack (downlink subscriptions). Cached per device. */
   async ensureDeviceAccess(plantCode: string, deviceCode: string): Promise<void> {
     if (this.verifiedDeviceRoles.has(deviceCode)) return;
@@ -153,13 +232,41 @@ export class BrokerProvisioningService implements OnModuleInit, OnModuleDestroy 
     }));
   }
 
-  /** Grants the backend service account the right to publish test requests (once per broker). */
+  /**
+   * Grants the backend service account the right to publish test requests and configuration notices (once per
+   * broker). Changing the role (its ACLs or the account's role list) may make the broker reconnect the service
+   * account's sessions and drop a response in flight; every step is idempotent, so the grant is retried once the
+   * provisioning session answers again.
+   */
   private async ensureServiceRole(): Promise<void> {
-    await this.ensureRole(SERVICE_ROLE, 'INDUSTRIX backend: connection-test requests and configuration notices', SERVICE_ACLS, false);
     const username = this.config.mqtt.username;
+    this.granting = true;
+    try {
+      for (let attempt = 1; ; attempt++) {
+        try {
+          await this.grantServiceRole(username);
+          return;
+        } catch (err) {
+          const transient = err instanceof AppException && (err.code === 'BROKER_TIMEOUT' || err.code === 'BROKER_UNAVAILABLE');
+          if (!transient || attempt >= SERVICE_ROLE_ATTEMPTS) throw err;
+          this.logger.warn(`Granting the service role was interrupted (attempt ${attempt}/${SERVICE_ROLE_ATTEMPTS}); retrying`);
+          await this.waitUntilResponsive(username);
+        }
+      }
+    } finally {
+      this.granting = false;
+    }
+  }
+
+  private async grantServiceRole(username: string): Promise<void> {
+    const { added } = await this.ensureRole(SERVICE_ROLE, 'INDUSTRIX backend: connection-test requests and configuration notices', SERVICE_ACLS, false);
     const res = await this.run({ command: 'getClient', username }, [], false);
     const client = getClientDataSchema.parse(res.data).client;
-    if (client.roles.some((r) => r.rolename === SERVICE_ROLE)) return;
+    if (client.roles.some((r) => r.rolename === SERVICE_ROLE)) {
+      // New ACLs on a role the account already holds (upgrade of an existing broker) may reconnect it as well.
+      if (added > 0) await this.waitUntilResponsive(username);
+      return;
+    }
     // Changing the service account's roles makes the broker reconnect its sessions once; both connections recover.
     const roles = [...client.roles.map((r) => ({ rolename: r.rolename, priority: r.priority ?? 0 })), { rolename: SERVICE_ROLE, priority: 0 }];
     await this.run({ command: 'modifyClient', username, roles }, [], false);
@@ -185,14 +292,34 @@ export class BrokerProvisioningService implements OnModuleInit, OnModuleDestroy 
     throw Errors.serviceUnavailable('BROKER_TIMEOUT', 'The broker did not resume answering after the service role was granted');
   }
 
-  /** Creates the role with the given ACLs, or adds whichever ACLs an existing role lacks. */
-  private async ensureRole(rolename: string, textdescription: string, acls: DynsecAcl[], gated = true): Promise<void> {
+  /**
+   * Creates the role with the given ACLs, or adds whichever ACLs an existing role lacks. Returns the ACLs the role
+   * had before (none when it was created) and how many were added.
+   */
+  private async ensureRole(
+    rolename: string,
+    textdescription: string,
+    acls: DynsecAcl[],
+    gated = true,
+  ): Promise<{ existing: { acltype: string; topic: string; allow: boolean }[]; added: number }> {
     const created = await this.run({ command: 'createRole', rolename, textdescription, acls }, ['Role already exists'], gated);
-    if (!created.error) return;
+    if (!created.error) return { existing: [], added: 0 };
     const existing = getRoleDataSchema.parse((await this.run({ command: 'getRole', rolename }, [], gated)).data).role.acls;
+    let added = 0;
     for (const acl of acls) {
-      const present = existing.some((e) => e.acltype === acl.acltype && e.topic === acl.topic && e.allow === acl.allow);
-      if (!present) await this.run({ command: 'addRoleACL', rolename, ...acl }, ['ACL with this topic already exists'], gated);
+      if (existing.some((e) => sameAcl(e, acl))) continue;
+      await this.run({ command: 'addRoleACL', rolename, ...acl }, ['ACL with this topic already exists'], gated);
+      added += 1;
+    }
+    return { existing, added };
+  }
+
+  /** Like ensureRole, and also removes ACLs the role must not have (the role grants exactly `acls`). */
+  private async syncRole(rolename: string, textdescription: string, acls: DynsecAcl[]): Promise<void> {
+    const { existing } = await this.ensureRole(rolename, textdescription, acls);
+    for (const extra of existing.filter((e) => !acls.some((a) => sameAcl(a, e)))) {
+      await this.run({ command: 'removeRoleACL', rolename, acltype: extra.acltype, topic: extra.topic }, ['ACL not found']);
+      this.logger.warn({ rolename, acltype: extra.acltype, topic: extra.topic }, 'Removed an unexpected ACL from a broker role');
     }
   }
 

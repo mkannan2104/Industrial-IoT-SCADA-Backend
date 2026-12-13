@@ -33,6 +33,7 @@ export const DIAGNOSTIC_ERROR_CODES = {
   CONFIG_INVALID: 'Protocol settings are incomplete or invalid',
   PROTOCOL_UNSUPPORTED: 'The device agent does not support this protocol or test',
   REQUEST_EXPIRED: 'The request reached the device agent after its deadline',
+  COLLECTOR_BUSY: 'The platform collector is already running too many tests',
   DEVICE_BUSY: 'The device agent is already running a test',
   SERIAL_PORT_NOT_FOUND: 'Serial port does not exist on the agent machine',
   SERIAL_PORT_BUSY: 'Serial port is in use by another process',
@@ -92,7 +93,8 @@ export const diagnosticRequestSchema = z.object({
   issuedAt: isoTimestampSchema,
   /** The agent must not start the test after this time. */
   expiresAt: isoTimestampSchema,
-  device: codeSchema,
+  /** Device code; absent when the collector tests settings before the device is saved. */
+  device: codeSchema.optional(),
   protocol: z.enum(DEVICE_PROTOCOLS),
   config: protocolConfigSchema,
   probe: diagnosticProbeSchema,
@@ -152,8 +154,21 @@ export const connectionTestTargetSchema = z.union([
 ]);
 export type ConnectionTestTarget = z.infer<typeof connectionTestTargetSchema>;
 
-/** API: start a connection test of a saved device. */
-export const startConnectionTestSchema = z.object({ deviceId: z.uuid(), target: connectionTestTargetSchema.optional() }).strict();
+/**
+ * API: start a connection test, either of a saved device (run by the platform collector or by the device's remote
+ * agent), or of settings that are not saved yet (run by the platform collector; registers or nodes only).
+ */
+export const startConnectionTestSchema = z.union([
+  z.object({ deviceId: z.uuid(), target: connectionTestTargetSchema.optional() }).strict(),
+  z
+    .object({
+      plantId: z.uuid('Select a plant'),
+      protocol: z.enum(DEVICE_PROTOCOLS),
+      protocolConfig: protocolConfigSchema,
+      target: connectionTestTargetSchema.optional(),
+    })
+    .strict(),
+]);
 export type StartConnectionTestInput = z.infer<typeof startConnectionTestSchema>;
 
 export const listConnectionTestsQuerySchema = z.object({
@@ -171,10 +186,16 @@ export interface DiagnosticStepDto {
   at: string;
 }
 
+export const CONNECTION_TEST_EXECUTORS = ['COLLECTOR', 'AGENT'] as const;
+export type ConnectionTestExecutor = (typeof CONNECTION_TEST_EXECUTORS)[number];
+
 export interface ConnectionTestDto {
   id: string;
   plantId: string;
-  device: { id: string; code: string };
+  /** Null for tests of unsaved settings. */
+  device: { id: string; code: string } | null;
+  /** Who ran the test: the platform collector or the device's remote agent. */
+  executedBy: ConnectionTestExecutor;
   protocol: DeviceProtocol;
   config: ProtocolConfig;
   /** What the test reads, e.g. "Tag voltage · Holding register 0 · uint16 · × 0.1" or "ServerStatus.State (ns=0;i=2259)". */

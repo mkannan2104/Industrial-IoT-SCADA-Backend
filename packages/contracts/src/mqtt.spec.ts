@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { heartbeatPayloadSchema, parseTopic, telemetryPayloadSchema, topics } from './mqtt.js';
+import { collectorTopics, heartbeatPayloadSchema, parseCollectorTopic, parseTopic, telemetryPayloadSchema, topics } from './mqtt.js';
 
 describe('MQTT topics', () => {
   it('round-trips telemetry, heartbeat and status topics', () => {
@@ -7,6 +7,20 @@ describe('MQTT topics', () => {
     expect(parseTopic(topics.heartbeat('PLANT-A', 'EM-001'))).toEqual({ kind: 'heartbeat', plantCode: 'PLANT-A', deviceCode: 'EM-001' });
     expect(parseTopic(topics.status('PLANT-A', 'EM-001'))?.kind).toBe('status');
     expect(parseTopic(topics.diagnosticsResponse('PLANT-A', 'EM-001'))?.kind).toBe('diagnostics');
+  });
+
+  it('keeps collector topics outside the device namespace', () => {
+    for (const t of [collectorTopics.status, collectorTopics.config, collectorTopics.telemetry('PLANT-A', 'EM-001')]) expect(parseTopic(t)).toBeNull();
+    expect(parseCollectorTopic(topics.telemetry('PLANT-A', 'EM-001'))).toBeNull();
+  });
+
+  it('parses collector topics', () => {
+    expect(parseCollectorTopic(collectorTopics.telemetry('PLANT-A', 'EM-001'))).toEqual({ kind: 'telemetry', plantCode: 'PLANT-A', deviceCode: 'EM-001' });
+    expect(parseCollectorTopic(collectorTopics.deviceStatus('PLANT-A', 'EM-001'))?.kind).toBe('deviceStatus');
+    expect(parseCollectorTopic(collectorTopics.status)).toEqual({ kind: 'collectorStatus' });
+    expect(parseCollectorTopic(collectorTopics.diagnosticsResponse)).toEqual({ kind: 'diagnostics' });
+    expect(parseCollectorTopic(collectorTopics.diagnosticsRequest)).toBeNull();
+    expect(parseCollectorTopic('industrix/collector/v1/P A/EM-001/telemetry')).toBeNull();
   });
 
   it('rejects topics outside the namespace or with invalid segments', () => {

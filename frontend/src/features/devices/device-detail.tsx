@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useState } from 'react';
 import { ChartLine, KeyRound, Pencil, PlugZap, Plus } from 'lucide-react';
-import { describeProtocolConfig, type ConnectionTestDto, type DeviceCredentials, type DeviceDto, type DeviceWithCredentials, type LatestReadingDto, type TagDto } from '@industrix/contracts';
+import { describeProtocolConfig, type ConnectionTestDto, type DeviceDto, type DeviceSaveResult, type DeviceWithCredentials, type LatestReadingDto, type TagDto } from '@industrix/contracts';
 import { PageContainer, PageHeader } from '@/components/layout/page';
 import { Button, buttonClasses } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -31,6 +31,8 @@ import { LastSeen } from '../shared/last-seen';
 import { TagFormModal } from '../tags/tag-form';
 import { TagsTable } from '../tags/tags-table';
 import { LatestValuesGrid } from '../telemetry/latest-values';
+import { CollectionControl } from './collection';
+import { CollectorStatusBadge } from './collector-status';
 import { CredentialsDialog } from './credentials-dialog';
 import { DeviceConfigCard } from './device-config-card';
 import { DeviceFormModal } from './device-form';
@@ -83,6 +85,7 @@ export function DeviceConnection({ device, canTest }: { device: DeviceDto; canTe
   const [targetLabel, setTargetLabel] = useState<string | undefined>(undefined);
   const fields = describeFields(device.protocol, device.protocolConfig);
   const testable = device.protocol !== 'MQTT';
+  const byCollector = device.collection === 'PLATFORM';
   const target = useTestTarget(device.protocol, device.id, canTest && testable);
   const startTest = () => {
     const built = target.build();
@@ -107,7 +110,11 @@ export function DeviceConnection({ device, canTest }: { device: DeviceDto; canTe
       </Card>
       <Card
         title="Connection tests"
-        description="Run through the device's agent with read-only requests to check that it can reach the equipment."
+        description={
+          byCollector
+            ? 'Run by the platform collector with read-only requests to check that it can reach the equipment.'
+            : "Run through the device's remote agent with read-only requests to check that it can reach the equipment."
+        }
         className="lg:col-span-2"
         bodyClassName="p-0"
       >
@@ -123,7 +130,7 @@ export function DeviceConnection({ device, canTest }: { device: DeviceDto; canTe
         open={open}
         onOpenChange={setOpen}
         runner={runner}
-        context={{ protocol: device.protocol, config: device.protocolConfig, device: device.code, target: targetLabel }}
+        context={{ protocol: device.protocol, config: device.protocolConfig, device: device.code, executedBy: byCollector ? 'COLLECTOR' : 'AGENT', target: targetLabel }}
       />
     </div>
   );
@@ -133,7 +140,8 @@ export function DeviceDetail({ id }: { id: string }) {
   const canManage = useCan('devices:manage');
   const [editing, setEditing] = useState(false);
   const [confirmRotate, setConfirmRotate] = useState(false);
-  const [issued, setIssued] = useState<DeviceCredentials | null>(null);
+  /** One-time credentials (rotation or switch to Remote agent) with the device they belong to. */
+  const [issued, setIssued] = useState<DeviceSaveResult | null>(null);
   const q = useQuery({ queryKey: qk.devices.detail(id), queryFn: ({ signal }) => api.get<DeviceDto>(`/devices/${id}`, undefined, signal) });
   usePlantRooms(q.data ? [q.data.plant.id] : []);
   const rotate = useMutationToast({
@@ -154,6 +162,10 @@ export function DeviceDetail({ id }: { id: string }) {
   if (!q.data) return <PageContainer><LoadingState label="Loading device" /></PageContainer>;
   const d = q.data;
   const metadata = Object.entries(d.metadata).sort(([a], [b]) => a.localeCompare(b));
+  const remote = d.collection === 'REMOTE_AGENT';
+  const onCollectionChanged = (r: DeviceSaveResult) => {
+    if (r.credentials) setIssued(r);
+  };
 
   return (
     <PageContainer>
@@ -167,7 +179,7 @@ export function DeviceDetail({ id }: { id: string }) {
               <ChartLine className="size-3.5" aria-hidden /> Monitor
             </Link>
             {canManage && <Button icon={<Pencil className="size-3.5" />} onClick={() => setEditing(true)}>Edit</Button>}
-            {canManage && <Button icon={<KeyRound className="size-3.5" />} onClick={() => setConfirmRotate(true)}>Rotate credentials</Button>}
+            {canManage && remote && <Button icon={<KeyRound className="size-3.5" />} onClick={() => setConfirmRotate(true)}>Rotate credentials</Button>}
             {canManage && <ActivationButton resource="devices" id={d.id} isActive={d.isActive} name={d.name} invalidate={[qk.devices.root, ['telemetry'], ['dashboard']]} />}
           </>
         }
@@ -182,7 +194,10 @@ export function DeviceDetail({ id }: { id: string }) {
                 { label: 'Last seen', value: <LastSeen at={d.lastSeenAt} /> },
                 { label: 'Status since', value: formatDateTime(d.statusChangedAt) },
                 { label: 'Offline after', value: `${formatDuration(d.effectiveOfflineTimeoutSeconds)}${d.offlineTimeoutSeconds == null ? ' (platform default)' : ''}` },
-                { label: 'Credentials issued', value: formatDateTime(d.credentialsIssuedAt) },
+                { label: 'Data collection', value: <CollectionControl device={d} canChange={canManage} onChanged={onCollectionChanged} /> },
+                ...(remote
+                  ? [{ label: 'Credentials issued', value: formatDateTime(d.credentialsIssuedAt) }]
+                  : [{ label: 'Collector', value: <CollectorStatusBadge /> }]),
               ]}
             />
           </Card>
@@ -218,7 +233,8 @@ export function DeviceDetail({ id }: { id: string }) {
       </div>
       {canManage && (
         <>
-          <DeviceFormModal open={editing} onOpenChange={setEditing} device={d} />
+          <DeviceFormModal open={editing} onOpenChange={setEditing} device={d} onCollectionChanged={onCollectionChanged} />
+          {remote && (
           <ConfirmDialog
             open={confirmRotate}
             onOpenChange={setConfirmRotate}
@@ -229,12 +245,13 @@ export function DeviceDetail({ id }: { id: string }) {
             onConfirm={async () => {
               const r = await rotate.mutateAsync(undefined);
               rotate.reset();
-              setIssued(r.credentials);
+              setIssued(r);
             }}
           />
+          )}
         </>
       )}
-      <CredentialsDialog credentials={issued} device={d} onClose={() => setIssued(null)} />
+      <CredentialsDialog credentials={issued?.credentials ?? null} device={issued?.device ?? d} onClose={() => setIssued(null)} />
     </PageContainer>
   );
 }

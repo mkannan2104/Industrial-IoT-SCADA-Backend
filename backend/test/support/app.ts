@@ -6,7 +6,7 @@ import { buildConfig, type AppConfig } from '../../src/config/app-config.js';
 import { createApp } from '../../src/bootstrap.js';
 import { PrismaService } from '../../src/common/prisma/prisma.service.js';
 import { PasswordService } from '../../src/modules/auth/password.service.js';
-import { TEST_DATABASE_URL, TEST_JWT_SECRET, TEST_MQTT_SERVICE, TEST_MQTT_URL, TEST_ORIGIN } from './test-env.js';
+import { TEST_COLLECTOR, TEST_DATABASE_URL, TEST_JWT_SECRET, TEST_MQTT_SERVICE, TEST_MQTT_URL, TEST_ORIGIN } from './test-env.js';
 
 export function testConfig(overrides: Record<string, string> = {}): AppConfig {
   return buildConfig({
@@ -20,6 +20,8 @@ export function testConfig(overrides: Record<string, string> = {}): AppConfig {
     MQTT_URL: TEST_MQTT_URL,
     MQTT_SERVICE_USERNAME: TEST_MQTT_SERVICE.username,
     MQTT_SERVICE_PASSWORD: TEST_MQTT_SERVICE.password,
+    COLLECTOR_USERNAME: TEST_COLLECTOR.username,
+    COLLECTOR_PASSWORD: TEST_COLLECTOR.password,
     // Unique per app instance unless a test pins it (persistent-session tests do).
     MQTT_CLIENT_ID: `industrix-test-${randomUUID().slice(0, 8)}`,
     DEVICE_OFFLINE_TIMEOUT_SECONDS: '30',

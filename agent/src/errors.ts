@@ -33,7 +33,7 @@ export const ERROR_HINTS: Partial<Record<AgentErrorCode, string>> = {
   MODBUS_EXCEPTION: 'The device rejected the request: check register type, address and quantity against its register map.',
   MODBUS_INVALID_RESPONSE: 'The reply is not valid Modbus: check the unit ID, port and that the device speaks Modbus on it.',
   OPCUA_HANDSHAKE_FAILED: 'Check the endpoint URL and that the OPC UA server is running.',
-  OPCUA_SECURITY_MISMATCH: 'Use a security mode/policy the server offers (see its endpoint list).',
+  OPCUA_SECURITY_MISMATCH: 'Use a security mode/policy the server offers (see its endpoint list). For Sign/SignAndEncrypt the server must trust the agent certificate and the agent must trust the server certificate (see docs/AGENT.md, OPC UA security).',
   OPCUA_AUTH_FAILED: 'Check the user name and the password in INDUSTRIX_OPCUA_PASSWORD on the agent.',
   OPCUA_SERVER_NOT_RUNNING: 'The server is up but not in the Running state; check the server.',
 };

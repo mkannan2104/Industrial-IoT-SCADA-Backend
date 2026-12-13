@@ -61,13 +61,23 @@ export function decodeValue(units: ReadResult, settings: DecodeSettings): Decode
       raw = wordsToBuffer(regs, wordOrder).readInt32BE(0);
       break;
     case 'float32':
-      raw = wordsToBuffer(regs, wordOrder).readFloatBE(0);
+      raw = shortestFloat32(wordsToBuffer(regs, wordOrder).readFloatBE(0));
       break;
     default:
       return format satisfies never;
   }
   if (!Number.isFinite(raw)) throw new AgentError('MODBUS_INVALID_RESPONSE', `Value decoded as ${String(raw)} (NaN/Infinity)`);
-  return { raw, value: raw * scale + offset };
+  // 2312 × 0.1 is 231.20000000000002 in binary floating point; 12 significant digits remove that noise.
+  return { raw, value: Number((raw * scale + offset).toPrecision(12)) };
+}
+
+/** Shortest decimal that is exactly the same float32 (0.1f is read as 0.1, not 0.10000000149011612). */
+export function shortestFloat32(x: number): number {
+  for (let digits = 1; digits <= 9; digits += 1) {
+    const candidate = Number(x.toPrecision(digits));
+    if (Math.fround(candidate) === x) return candidate;
+  }
+  return x;
 }
 
 /** Compact decimal text: 231.20000000000002 → "231.2". */

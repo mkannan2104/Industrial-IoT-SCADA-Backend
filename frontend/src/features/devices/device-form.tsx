@@ -5,7 +5,7 @@ import { useMemo, useState } from 'react';
 import { useForm, useWatch, type FieldError, type Resolver, type UseFormRegister } from 'react-hook-form';
 import { PlugZap } from 'lucide-react';
 import type { z } from 'zod';
-import { createDeviceSchema, updateDeviceSchema, type DeviceDto, type DeviceProtocol, type DeviceType, type DeviceWithCredentials } from '@industrix/contracts';
+import { createDeviceSchema, updateDeviceSchema, type DataCollectionMode, type DeviceDto, type DeviceProtocol, type DeviceSaveResult, type DeviceType, type StartConnectionTestInput } from '@industrix/contracts';
 import { Button } from '@/components/ui/button';
 import { FormAlert, FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
@@ -24,6 +24,7 @@ import { KeyValueEditor, toRecord, toRows, validateRows, type KeyValueRow } from
 import { DEVICE_TYPE_LABELS, PROTOCOL_LABELS, optionsOf } from '../shared/labels';
 import { usePlantOptions } from '../shared/options';
 import { useMutationToast } from '../shared/use-mutation-toast';
+import { CollectionChoice, CollectionControl } from './collection';
 import { PROTOCOL_FIELDS, PROTOCOL_HELP, initialDrafts, parseDraft, protocolOptionsFor, protocolsForType, visibleFields, type ProtocolDraft, type ProtocolDrafts, type ProtocolFieldSpec } from './protocol-fields';
 
 /** Form values: the device fields plus one settings draft per protocol, so switching protocol keeps each draft. */
@@ -61,6 +62,11 @@ const deviceResolver: Resolver<Values, unknown, Output> = async (values, _contex
   return { values: {}, errors: toNestErrors(errors, options) };
 };
 
+/** Protocol and settings of the unsaved-settings test being shown, so the dialog describes what was actually sent. */
+function unsavedSettings(request: StartConnectionTestInput | null, fallback: DeviceProtocol) {
+  return request && 'protocolConfig' in request ? { protocol: request.protocol, config: request.protocolConfig } : { protocol: fallback, config: {} };
+}
+
 function ProtocolSettingsFields({ protocol, draft, register, errors, onSecurityModeChange }: {
   protocol: DeviceProtocol;
   draft: ProtocolDraft;
@@ -93,13 +99,18 @@ function ProtocolSettingsFields({ protocol, draft, register, errors, onSecurityM
   );
 }
 
-export function DeviceFormModal({ open, onOpenChange, device, defaultPlantId, onCreated }: {
+export function DeviceFormModal({ open, onOpenChange, device, defaultPlantId, onCreated, onCollectionChanged }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
   device?: DeviceDto;
   defaultPlantId?: string;
-  /** Receives the one-time credentials of a newly created device; the caller must show and then drop them. */
-  onCreated?: (result: DeviceWithCredentials) => void;
+  /**
+   * Receives the created device. Remote-agent devices come with one-time credentials (null for platform
+   * collection); the caller must show and then drop them.
+   */
+  onCreated?: (result: DeviceSaveResult) => void;
+  /** Receives the result of a data collection change made while editing (credentials when switched to Remote agent). */
+  onCollectionChanged?: (result: DeviceSaveResult) => void;
 }) {
   const editing = !!device;
   const canTest = useCan('devices:manage');
@@ -128,6 +139,7 @@ export function DeviceFormModal({ open, onOpenChange, device, defaultPlantId, on
       model: device?.model ?? '',
       serialNumber: device?.serialNumber ?? '',
       offlineTimeoutSeconds: device?.offlineTimeoutSeconds ?? undefined,
+      collection: device?.collection ?? 'PLATFORM',
       settings: initialDrafts(device),
     }),
     [device, defaultPlantId],
@@ -136,12 +148,14 @@ export function DeviceFormModal({ open, onOpenChange, device, defaultPlantId, on
   const protocol = (useWatch({ control: form.control, name: 'protocol' }) ?? 'MODBUS_TCP') as DeviceProtocol;
   const type = (useWatch({ control: form.control, name: 'type' }) ?? 'SENSOR') as DeviceType;
   const draft = (useWatch({ control: form.control, name: `settings.${protocol}` }) ?? {}) as ProtocolDraft;
-  // Connection tests always run against the saved device and its saved settings.
-  const savedProtocol: DeviceProtocol = device?.protocol ?? 'MODBUS_TCP';
-  const testTarget = useTestTarget(savedProtocol, device?.id ?? null, editing && canTest && open);
-  const m = useMutationToast<Output & { metadata: Record<string, string> }, DeviceWithCredentials | DeviceDto>({
+  const collection = (useWatch({ control: form.control, name: 'collection' }) ?? 'PLATFORM') as DataCollectionMode;
+  // Editing: tests run against the saved device and its saved settings. Creating: the platform collector tests the
+  // settings currently in the form.
+  const testProtocol: DeviceProtocol = device?.protocol ?? protocol;
+  const testTarget = useTestTarget(testProtocol, device?.id ?? null, editing && canTest && open);
+  const m = useMutationToast<Output & { metadata: Record<string, string> }, DeviceSaveResult | DeviceDto>({
     mutationFn: async (v) => {
-      if (!editing) return api.post<DeviceWithCredentials>('/devices', dropBlanks(v));
+      if (!editing) return api.post<DeviceSaveResult>('/devices', dropBlanks(v));
       const blank = (s: string | undefined) => (s && s.trim() ? s : null);
       return api.patch<DeviceDto>(`/devices/${device.id}`, updateDeviceSchema.parse({
         name: v.name,
@@ -159,10 +173,10 @@ export function DeviceFormModal({ open, onOpenChange, device, defaultPlantId, on
     invalidate: [qk.devices.root, qk.plants.root, ['dashboard']],
     success: (r) => `Device ${'device' in r ? r.device.name : r.name} ${editing ? 'updated' : 'created'}`,
     toastErrors: false,
-    // A created device comes with its one-time MQTT password: keep it out of the mutation cache.
+    // A created remote-agent device comes with its one-time MQTT password: keep it out of the mutation cache.
     secretResult: true,
   });
-  const { register, setValue, getValues, formState: { errors, isSubmitting, isSubmitted } } = form;
+  const { register, setValue, getValues, formState: { errors, isSubmitting, isSubmitted, isDirty } } = form;
 
   const onOpen = (o: boolean) => {
     setAlert(null);
@@ -177,6 +191,12 @@ export function DeviceFormModal({ open, onOpenChange, device, defaultPlantId, on
   };
 
   /** Keeps the OPC UA policy consistent with the mode: None goes with None, signing needs a real policy. */
+  /** MQTT devices publish with their own credentials, so they always need a remote agent (credentials). */
+  const onProtocolChange = (next: DeviceProtocol) => {
+    setValue('protocol', next, { shouldDirty: true, shouldValidate: isSubmitted });
+    if (!editing && next === 'MQTT') setValue('collection', 'REMOTE_AGENT', { shouldDirty: true });
+  };
+
   const onSecurityModeChange = (mode: string) => {
     const policyPath = settingsPath('OPC_UA', 'securityPolicy');
     const policy = getValues(policyPath);
@@ -197,7 +217,7 @@ export function DeviceFormModal({ open, onOpenChange, device, defaultPlantId, on
       m.reset();
       onOpenChange(false);
       form.reset();
-      if (!editing && 'credentials' in result) onCreated?.(result);
+      if (!editing && 'device' in result) onCreated?.(result);
     } catch (err) {
       setAlert(applyApiError(err, form.setError, FIELDS, (path) => {
         if (!path.startsWith('protocolConfig.')) return null;
@@ -207,7 +227,8 @@ export function DeviceFormModal({ open, onOpenChange, device, defaultPlantId, on
     }
   });
 
-  const testable = editing && device.protocol !== 'MQTT';
+  // Saved devices are tested in both modes; unsaved settings only by the platform collector.
+  const testable = editing ? device.protocol !== 'MQTT' : collection === 'PLATFORM' && protocol !== 'MQTT';
   const startTest = () => {
     if (!device) return;
     const built = testTarget.build();
@@ -215,6 +236,41 @@ export function DeviceFormModal({ open, onOpenChange, device, defaultPlantId, on
     runner.run(built.target ? { deviceId: device.id, target: built.target } : { deviceId: device.id });
     setTestTargetLabel(built.label);
     setTestOpen(true);
+  };
+
+  /** Tests the settings currently in the form: validates the plant and the protocol fields first, next to the inputs. */
+  const startUnsavedTest = () => {
+    setAlert(null);
+    form.clearErrors(['plantId', `settings.${protocol}`]);
+    form.clearErrors('root.protocolConfig');
+    let valid = true;
+    const plantId = getValues('plantId');
+    if (!plantId) {
+      form.setError('plantId', { type: 'validate', message: 'Select a plant' });
+      valid = false;
+    }
+    const config = parseDraft(protocol, getValues(`settings.${protocol}`));
+    if (!config.success) {
+      for (const issue of config.issues) {
+        const field = issue.path?.split('.')[0];
+        form.setError(field ? settingsPath(protocol, field) : 'root.protocolConfig', { type: 'validate', message: issue.message });
+      }
+      valid = false;
+    }
+    const built = testTarget.build();
+    if (!built || !valid || !config.success) return;
+    const request: StartConnectionTestInput = { plantId, protocol, protocolConfig: config.data, ...(built.target ? { target: built.target } : {}) };
+    runner.run(request);
+    setTestTargetLabel(built.label);
+    setTestOpen(true);
+  };
+
+  const onCollectionChange = (result: DeviceSaveResult) => {
+    if (!result.credentials) return;
+    // The new credentials are shown by the caller: close the form so the one-time dialog is the only one open.
+    onOpenChange(false);
+    form.reset();
+    onCollectionChanged?.(result);
   };
 
   const settingsErrors = errors.settings?.[protocol] as Partial<Record<string, { message?: string }>> | undefined;
@@ -226,7 +282,7 @@ export function DeviceFormModal({ open, onOpenChange, device, defaultPlantId, on
       onOpenChange={onOpen}
       size="lg"
       title={editing ? `Edit ${device.name}` : 'Add device'}
-      description={editing ? 'Plant and code are part of the device’s MQTT identity and cannot be changed.' : 'Every device is its own MQTT client. Credentials are generated on creation and shown once; the platform never connects to field equipment.'}
+      description={editing ? 'Plant and code are part of the device’s identity and cannot be changed.' : 'The platform collector reads the equipment directly; a remote agent is only needed for equipment the server cannot reach.'}
       footer={
         <>
           <Button onClick={() => onOpen(false)}>Cancel</Button>
@@ -243,7 +299,7 @@ export function DeviceFormModal({ open, onOpenChange, device, defaultPlantId, on
             <Select id="dev-plant" placeholder={plants.isLoading ? 'Loading…' : 'Select a plant'} options={plants.options} aria-invalid={!!errors.plantId} {...register('plantId')} />
           )}
         </FormField>
-        <FormField label="Code" htmlFor="dev-code" error={errors.code?.message} required hint="Also the MQTT user name and part of the topics, e.g. EM-01">
+        <FormField label="Code" htmlFor="dev-code" error={errors.code?.message} required hint="Part of the device's topics (and its MQTT user name with a remote agent), e.g. EM-01">
           <Input id="dev-code" readOnly={editing} aria-invalid={!!errors.code} {...register('code')} />
         </FormField>
         <FormField label="Name" htmlFor="dev-name" error={errors.name?.message} required>
@@ -252,9 +308,30 @@ export function DeviceFormModal({ open, onOpenChange, device, defaultPlantId, on
         <FormField label="Type" htmlFor="dev-type" error={errors.type?.message} required>
           <Select id="dev-type" options={optionsOf(DEVICE_TYPE_LABELS)} {...register('type', { onChange: (e: { target: { value: string } }) => onTypeChange(e.target.value) })} />
         </FormField>
-        <FormField label="Communication protocol" htmlFor="dev-protocol" error={errors.protocol?.message} required hint="How the device's agent reaches the equipment; depends on the type">
-          <Select id="dev-protocol" name="protocol" options={protocolOptionsFor(type)} value={protocol} aria-invalid={!!errors.protocol} onChange={(e) => setValue('protocol', e.target.value as DeviceProtocol, { shouldDirty: true, shouldValidate: isSubmitted })} />
+        <FormField label="Communication protocol" htmlFor="dev-protocol" error={errors.protocol?.message} required hint="How the equipment is reached; depends on the type">
+          <Select id="dev-protocol" name="protocol" options={protocolOptionsFor(type)} value={protocol} aria-invalid={!!errors.protocol} onChange={(e) => onProtocolChange(e.target.value as DeviceProtocol)} />
         </FormField>
+
+        <div className="sm:col-span-2">
+          {editing ? (
+            <div className="flex flex-col gap-1">
+              <span className="text-sm font-medium text-text-muted">Data collection</span>
+              <CollectionControl
+                device={device}
+                canChange={canTest}
+                onChanged={onCollectionChange}
+                disabledReason={isDirty ? 'Save or discard your changes before changing data collection.' : undefined}
+              />
+            </div>
+          ) : (
+            <CollectionChoice
+              value={collection}
+              onChange={(mode) => setValue('collection', mode, { shouldDirty: true })}
+              disabled={protocol === 'MQTT' ? ['PLATFORM'] : []}
+              note={protocol === 'MQTT' ? 'MQTT devices publish to the broker themselves with their own credentials, so they use a remote agent.' : undefined}
+            />
+          )}
+        </div>
 
         <section aria-labelledby="dev-pc-title" className="flex flex-col gap-3 rounded-md border border-border bg-surface-muted p-4 sm:col-span-2">
           <div className="min-w-0">
@@ -267,10 +344,19 @@ export function DeviceFormModal({ open, onOpenChange, device, defaultPlantId, on
             <div className="flex flex-col gap-2 border-t border-border pt-3 sm:flex-row sm:items-start sm:justify-between">
               <div className="flex min-w-0 flex-col gap-2">
                 <TestTargetPicker state={testTarget} idPrefix="dev-test" />
-                <p className="text-xs text-text-subtle">Tests the saved device ({device.code}) with its saved settings. Save changes first to test them.</p>
+                <p className="text-xs text-text-subtle">
+                  {editing
+                    ? `Tests the saved device (${device.code}) with its saved settings. Save changes first to test them.`
+                    : 'The platform collector tests these settings with read-only requests before the device is saved.'}
+                </p>
               </div>
-              <Button size="sm" className="shrink-0 self-start" icon={<PlugZap className="size-3.5" />} onClick={startTest}>Test connection</Button>
+              <Button size="sm" className="shrink-0 self-start" icon={<PlugZap className="size-3.5" />} onClick={editing ? startTest : startUnsavedTest}>Test connection</Button>
             </div>
+          )}
+          {canTest && !editing && collection === 'REMOTE_AGENT' && protocol !== 'MQTT' && (
+            <p className="border-t border-border pt-3 text-xs text-text-subtle">
+              Remote-agent devices are tested through their agent: add the device, start the agent with the credentials shown, then run a test.
+            </p>
           )}
         </section>
 
@@ -300,7 +386,11 @@ export function DeviceFormModal({ open, onOpenChange, device, defaultPlantId, on
           open={testOpen}
           onOpenChange={setTestOpen}
           runner={runner}
-          context={{ protocol: device.protocol, config: device.protocolConfig, device: device.code, target: testTargetLabel }}
+          context={
+            editing
+              ? { protocol: device.protocol, config: device.protocolConfig, device: device.code, executedBy: device.collection === 'PLATFORM' ? 'COLLECTOR' : 'AGENT', target: testTargetLabel }
+              : { ...unsavedSettings(runner.request, protocol), device: null, executedBy: 'COLLECTOR', target: testTargetLabel }
+          }
         />
       )}
     </Modal>

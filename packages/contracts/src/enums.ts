@@ -44,3 +44,18 @@ export type DataQuality = (typeof DATA_QUALITIES)[number];
 
 export const ENTITY_STATES = ['ACTIVE', 'INACTIVE'] as const;
 export type EntityState = (typeof ENTITY_STATES)[number];
+
+/**
+ * Who reads the equipment.
+ *  PLATFORM      the platform's collector service connects to the device directly (network protocols, or serial
+ *                adapters attached to the server). No credentials or extra software per device.
+ *  REMOTE_AGENT  an agent program runs near the equipment (remote site, isolated network) and publishes with the
+ *                device's own MQTT credentials.
+ */
+export const DATA_COLLECTION_MODES = ['PLATFORM', 'REMOTE_AGENT'] as const;
+export type DataCollectionMode = (typeof DATA_COLLECTION_MODES)[number];
+
+export const DATA_COLLECTION_LABELS: Record<DataCollectionMode, string> = {
+  PLATFORM: 'Platform (direct connection)',
+  REMOTE_AGENT: 'Remote agent',
+};

@@ -29,6 +29,9 @@ export const qk = {
     list: (p?: Params) => ['connection-tests', 'list', p ?? {}] as const,
     detail: (id: string) => ['connection-tests', 'detail', id] as const,
   },
+  collector: {
+    status: ['collector', 'status'] as const,
+  },
   users: {
     root: ['users'] as const,
     list: (p?: Params) => ['users', 'list', p ?? {}] as const,

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { DeviceProtocol, DeviceType, TagDataType } from './enums.js';
+import type { DataCollectionMode, DeviceProtocol, DeviceType, TagDataType } from './enums.js';
 import type { ProtocolConfig } from './protocols.js';
 import type { TagSource } from './tag-sources.js';
 
@@ -30,6 +30,8 @@ export interface DeviceConfigDto {
   plantCode: string;
   deviceCode: string;
   name: string;
+  /** PLATFORM: served by the platform collector; REMOTE_AGENT: by the device's own agent. */
+  collection: DataCollectionMode;
   type: DeviceType;
   protocol: DeviceProtocol;
   /** Validated settings with defaults applied; null when the stored settings are incomplete (the agent must not poll). */
@@ -37,6 +39,19 @@ export interface DeviceConfigDto {
   /** False when the device is deactivated: the agent must stop polling. */
   isActive: boolean;
   tags: DeviceConfigTag[];
+}
+
+/**
+ * Everything the platform collector polls: active PLATFORM devices of active plants (with the same per-device
+ * content as DeviceConfigDto). Downloaded with the collector's service credentials:
+ *
+ *   GET /api/v1/collector/config                (HTTP Basic: COLLECTOR_USERNAME + COLLECTOR_PASSWORD) → CollectorConfigDto
+ *   industrix/collector/v1/config               retained notice { version, changedAt } published by the platform
+ */
+export interface CollectorConfigDto {
+  version: string;
+  generatedAt: string;
+  devices: (DeviceConfigDto & { collection: 'PLATFORM' })[];
 }
 
 export const deviceConfigNoticeSchema = z.object({

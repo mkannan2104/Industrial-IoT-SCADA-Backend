@@ -98,9 +98,17 @@ describe('diagnostics contract', () => {
     expect(diagnosticEventSchema.safeParse({ type: 'result', requestId: id, ts: '2026-12-10T08:00:01Z', ok: false, summary: 'x', error: { code: 'bad code', message: 'm' } }).success).toBe(false);
   });
 
-  it('tests saved devices only', () => {
+  it('tests a saved device, or unsaved settings in a plant', () => {
     expect(startConnectionTestSchema.safeParse({ deviceId: id }).success).toBe(true);
+    expect(startConnectionTestSchema.safeParse({ plantId: id, protocol: 'MODBUS_TCP', protocolConfig: { host: 'a' } }).success).toBe(true);
+    expect(startConnectionTestSchema.safeParse({ deviceId: id, plantId: id }).success).toBe(false);
     expect(startConnectionTestSchema.safeParse({ gatewayId: id, protocol: 'MODBUS_TCP', protocolConfig: { host: 'a' } }).success).toBe(false);
+  });
+
+  it('defaults new devices to direct collection by the platform', () => {
+    const r = createDeviceSchema.parse({ plantId: id, code: 'EM-1', name: 'Meter', type: 'ENERGY_METER', protocol: 'ETHERNET', protocolConfig: { host: '192.168.1.104', port: 502 } });
+    expect(r.collection).toBe('PLATFORM');
+    expect(createDeviceSchema.safeParse({ plantId: id, code: 'EM-1', name: 'Meter', type: 'ENERGY_METER', protocol: 'ETHERNET', protocolConfig: { host: '192.168.1.104', port: 502 }, collection: 'REMOTE_AGENT' }).success).toBe(true);
   });
 
 });

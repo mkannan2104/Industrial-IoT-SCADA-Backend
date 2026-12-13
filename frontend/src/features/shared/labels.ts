@@ -1,6 +1,12 @@
-import { PROTOCOL_LABELS, type DeviceType, type TagDataType } from '@industrix/contracts';
+import { DATA_COLLECTION_LABELS, PROTOCOL_LABELS, type DataCollectionMode, type DeviceType, type TagDataType } from '@industrix/contracts';
 
-export { PROTOCOL_LABELS };
+export { DATA_COLLECTION_LABELS, PROTOCOL_LABELS };
+
+/** One-line explanation of each data collection mode. */
+export const DATA_COLLECTION_HELP: Record<DataCollectionMode, string> = {
+  PLATFORM: 'The platform connects to the device itself - no software or credentials needed',
+  REMOTE_AGENT: 'For equipment the server cannot reach: an agent near the equipment publishes with its own credentials',
+};
 
 export const DEVICE_TYPE_LABELS: Record<DeviceType, string> = { PLC: 'PLC', ENERGY_METER: 'Energy meter', SENSOR: 'Sensor' };
 export const DATA_TYPE_LABELS: Record<TagDataType, string> = { FLOAT: 'Float', INTEGER: 'Integer', BOOLEAN: 'Boolean' };

@@ -9,6 +9,7 @@ const base = {
   MQTT_URL: 'mqtt://localhost:1883',
   MQTT_SERVICE_USERNAME: 'svc',
   MQTT_SERVICE_PASSWORD: 'a-long-enough-password',
+  COLLECTOR_PASSWORD: 'collector-password-long-enough-0123',
 };
 
 describe('buildConfig', () => {
@@ -28,6 +29,18 @@ describe('buildConfig', () => {
     expect(issues).toContain('MQTT_URL');
     expect(issues).toContain('PORT');
     expect(issues).not.toContain('short-secret');
+  });
+
+  it('requires a strong collector password and a collector account of its own', () => {
+    const { COLLECTOR_PASSWORD: _omit, ...withoutCollector } = base;
+    const missing = captureError(() => buildConfig(withoutCollector));
+    expect(missing instanceof ConfigValidationError ? missing.issues.join('\n') : '').toContain('COLLECTOR_PASSWORD');
+    const short = captureError(() => buildConfig({ ...base, COLLECTOR_PASSWORD: 'too-short-secret' }));
+    const shortIssues = short instanceof ConfigValidationError ? short.issues.join('\n') : '';
+    expect(shortIssues).toContain('COLLECTOR_PASSWORD');
+    expect(shortIssues).not.toContain('too-short-secret');
+    expect(() => buildConfig({ ...base, COLLECTOR_USERNAME: 'svc' })).toThrow(/must differ from MQTT_SERVICE_USERNAME/);
+    expect(buildConfig(base).collector.username).toBe('industrix-collector');
   });
 
   it('requires explicit CORS origins', () => {

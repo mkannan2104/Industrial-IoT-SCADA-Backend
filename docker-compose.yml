@@ -18,6 +18,9 @@ x-backend-env: &backend-env
   MQTT_SERVICE_USERNAME: ${MQTT_SERVICE_USERNAME:?}
   MQTT_SERVICE_PASSWORD: ${MQTT_SERVICE_PASSWORD:?}
   MQTT_CLIENT_ID: ${MQTT_CLIENT_ID:-industrix-backend-ingest}
+  # Platform collector service account (broker client provisioned by the backend; HTTP Basic for its configuration).
+  COLLECTOR_USERNAME: ${COLLECTOR_USERNAME:-industrix-collector}
+  COLLECTOR_PASSWORD: ${COLLECTOR_PASSWORD:?}
   DEVICE_OFFLINE_TIMEOUT_SECONDS: ${DEVICE_OFFLINE_TIMEOUT_SECONDS:-30}
   HEALTH_SWEEP_INTERVAL_MS: ${HEALTH_SWEEP_INTERVAL_MS:-5000}
   CONNECTION_TEST_TIMEOUT_SECONDS: ${CONNECTION_TEST_TIMEOUT_SECONDS:-45}
@@ -109,6 +112,37 @@ services:
       timeout: 5s
       retries: 12
       start_period: 15s
+
+  # Device agent: reads ONE device's equipment (Modbus / OPC UA, read-only) and publishes it over MQTT.
+  # Not started by default. Create the device in the console, copy its code and secret into .env, then:
+  #   docker compose --profile agent up -d --build agent
+  # Variables default to empty (not `:?`) because Compose interpolates services of inactive profiles too;
+  # the agent itself refuses to start and prints what is missing. See docs/AGENT.md.
+  agent:
+    profiles: ["agent"]
+    build:
+      context: .
+      dockerfile: agent/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      # Compose-network addresses. The shared .env holds host-side URLs (localhost) for running the agent with
+      # npm, so the container uses its own override variables (AGENT_API_URL / AGENT_MQTT_URL) instead.
+      INDUSTRIX_API_URL: ${AGENT_API_URL:-http://backend:4000}
+      INDUSTRIX_MQTT_URL: ${AGENT_MQTT_URL:-mqtt://mosquitto:1883}
+      INDUSTRIX_DEVICE_CODE: ${INDUSTRIX_DEVICE_CODE:-}
+      INDUSTRIX_DEVICE_SECRET: ${INDUSTRIX_DEVICE_SECRET:-}
+      INDUSTRIX_HEARTBEAT_SECONDS: ${INDUSTRIX_HEARTBEAT_SECONDS:-30}
+      INDUSTRIX_LOG_LEVEL: ${INDUSTRIX_LOG_LEVEL:-info}
+      INDUSTRIX_OPCUA_PASSWORD: ${INDUSTRIX_OPCUA_PASSWORD:-}
+    # RS-485 / RS-232 devices: map the adapter into the container (the agent user is in the dialout group),
+    # then use the same path as "Serial port" in the device settings, e.g. /dev/ttyUSB0. Linux hosts only.
+    # devices:
+    #   - /dev/ttyUSB0:/dev/ttyUSB0
+    # group_add:
+    #   - dialout
 
 volumes:
   pgdata:

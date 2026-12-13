@@ -68,7 +68,7 @@ const timeout = (fallback: number): ProtocolFieldSpec => ({
 });
 
 const SERIAL_FIELDS: ProtocolFieldSpec[] = [
-    { name: 'serialPort', label: 'Serial port', kind: 'text', placeholder: '/dev/ttyUSB0', hint: 'Device path on the machine running the agent, e.g. /dev/ttyUSB0, /dev/serial/by-id/… or COM3', wide: true },
+    { name: 'serialPort', label: 'Serial port', kind: 'text', placeholder: '/dev/ttyUSB0', hint: 'Device path on the machine that reads it (the server for platform collection, the agent machine for a remote agent), e.g. /dev/ttyUSB0, /dev/serial/by-id/… or COM3', wide: true },
     { name: 'baudRate', label: 'Baud rate', kind: 'select', options: opts(MODBUS_BAUD_RATES) },
     { name: 'parity', label: 'Parity', kind: 'select', options: opts(SERIAL_PARITIES, PARITY_LABELS) },
     { name: 'dataBits', label: 'Data bits', kind: 'select', options: opts(SERIAL_DATA_BITS) },
@@ -79,7 +79,7 @@ const SERIAL_FIELDS: ProtocolFieldSpec[] = [
 
 export const PROTOCOL_FIELDS: Record<DeviceProtocol, ProtocolFieldSpec[]> = {
   MODBUS_TCP: [
-    { name: 'host', label: 'Host', kind: 'text', placeholder: '192.168.1.20', hint: 'IPv4 address or host name, as seen from the device agent' },
+    { name: 'host', label: 'Host', kind: 'text', placeholder: '192.168.1.20', hint: 'IPv4 address or host name, as reachable from the platform collector (or the remote agent)' },
     { name: 'port', label: 'Port', kind: 'number', min: 1, max: 65_535, hint: 'Modbus TCP default is 502' },
     { name: 'unitId', label: 'Unit ID', kind: 'number', min: 0, max: 255, hint: 'Usually 1; 255 or 0 for some direct-connected devices' },
     timeout(1000),
@@ -87,13 +87,13 @@ export const PROTOCOL_FIELDS: Record<DeviceProtocol, ProtocolFieldSpec[]> = {
   MODBUS_RTU: SERIAL_FIELDS,
   RS232: SERIAL_FIELDS,
   ETHERNET: [
-    { name: 'host', label: 'Host', kind: 'text', placeholder: '192.168.1.20', hint: 'IPv4 address or host name, as seen from the device agent' },
+    { name: 'host', label: 'Host', kind: 'text', placeholder: '192.168.1.20', hint: 'IPv4 address or host name, as reachable from the platform collector (or the remote agent)' },
     { name: 'port', label: 'Port', kind: 'number', min: 1, max: 65_535, required: true, hint: 'TCP port the equipment listens on (Modbus TCP default is 502)' },
     { name: 'unitId', label: 'Unit ID', kind: 'number', min: 0, max: 255, hint: 'Usually 1; 255 or 0 for some direct-connected devices' },
     timeout(1000),
   ],
   OPC_UA: [
-    { name: 'endpointUrl', label: 'Endpoint URL', kind: 'text', placeholder: 'opc.tcp://192.168.1.30:4840', hint: 'opc.tcp://host:port/path, as reachable from the device agent', wide: true },
+    { name: 'endpointUrl', label: 'Endpoint URL', kind: 'text', placeholder: 'opc.tcp://192.168.1.30:4840', hint: 'opc.tcp://host:port/path, as reachable from the platform collector (or the remote agent)', wide: true },
     { name: 'securityMode', label: 'Security mode', kind: 'select', options: opts(OPCUA_SECURITY_MODES, SECURITY_MODE_LABELS) },
     { name: 'securityPolicy', label: 'Security policy', kind: 'select', options: opts(OPCUA_SECURITY_POLICIES), hint: 'None only with security mode None' },
     { name: 'authentication', label: 'Authentication', kind: 'select', options: opts(OPCUA_AUTH_MODES, AUTH_LABELS) },
@@ -101,7 +101,7 @@ export const PROTOCOL_FIELDS: Record<DeviceProtocol, ProtocolFieldSpec[]> = {
       name: 'username',
       label: 'User name',
       kind: 'text',
-      hint: 'The password is never entered in the platform; configure it in the device agent.',
+      hint: 'The password is never entered in the platform; configure it on the collector or remote agent that reads the device.',
       visible: (d) => d.authentication === 'username',
     },
     timeout(5000),
@@ -110,11 +110,11 @@ export const PROTOCOL_FIELDS: Record<DeviceProtocol, ProtocolFieldSpec[]> = {
 };
 
 export const PROTOCOL_HELP: Record<DeviceProtocol, string> = {
-  MODBUS_TCP: "The device's agent connects to the equipment over the plant network and reads its registers.",
+  MODBUS_TCP: 'The platform collector (or the remote agent) connects to the equipment over the network and reads its registers.',
   MODBUS_RTU: 'RS-485 bus. All devices on one serial port must use the same baud rate, parity, data and stop bits; each needs its own slave ID.',
   RS232: 'RS-232 point-to-point serial link, read with Modbus RTU framing: the line settings must match the equipment exactly.',
-  ETHERNET: "Register-mapped Modbus link over TCP/IP. The device's agent connects to this host and port and reads the registers mapped on the tags.",
-  OPC_UA: "The device's agent opens the OPC UA session. Passwords stay with the agent and are never stored in the platform.",
+  ETHERNET: 'Register-mapped Modbus link over TCP/IP. The platform collector (or the remote agent) connects to this host and port and reads the registers mapped on the tags.',
+  OPC_UA: 'The platform collector (or the remote agent) opens the OPC UA session. Passwords are never stored in the platform.',
   MQTT: 'No field settings: the device publishes to the platform over MQTT itself.',
 };
 

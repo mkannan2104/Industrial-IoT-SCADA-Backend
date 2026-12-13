@@ -55,6 +55,76 @@ export function parseTopic(topic: string): ParsedTopic | null {
   return null;
 }
 
+/**
+ * Platform collector (service account, reads PLATFORM devices directly). It never publishes on device topics: its
+ * data has its own namespace, so the platform can accept a device's data only from the side that serves it
+ * (PLATFORM devices: collector topics; REMOTE_AGENT devices: the device's own topics).
+ *
+ *   industrix/collector/v1/{plant}/{device}/telemetry   readings of a PLATFORM device (QoS 1)
+ *   industrix/collector/v1/{plant}/{device}/status      equipment link up/down as seen by the collector (QoS 1, not retained)
+ *   industrix/collector/v1/status                 online/offline of the collector, Last Will (QoS 1, retained)
+ *   industrix/collector/v1/config                 platform → collector configuration notice (QoS 1, retained)
+ *   industrix/collector/v1/diagnostics/request    platform → collector connection-test request (QoS 1)
+ *   industrix/collector/v1/diagnostics/response   collector → platform test progress/result (QoS 1)
+ */
+export const COLLECTOR_TOPIC_ROOT = 'industrix/collector/v1';
+export const collectorTopics = {
+  telemetry: (plantCode: string, deviceCode: string) => `${COLLECTOR_TOPIC_ROOT}/${plantCode}/${deviceCode}/telemetry`,
+  deviceStatus: (plantCode: string, deviceCode: string) => `${COLLECTOR_TOPIC_ROOT}/${plantCode}/${deviceCode}/status`,
+  status: `${COLLECTOR_TOPIC_ROOT}/status`,
+  config: `${COLLECTOR_TOPIC_ROOT}/config`,
+  diagnosticsRequest: `${COLLECTOR_TOPIC_ROOT}/diagnostics/request`,
+  diagnosticsResponse: `${COLLECTOR_TOPIC_ROOT}/diagnostics/response`,
+} as const;
+
+export const COLLECTOR_SUBSCRIPTIONS = [
+  `${COLLECTOR_TOPIC_ROOT}/+/+/telemetry`,
+  `${COLLECTOR_TOPIC_ROOT}/+/+/status`,
+  `${COLLECTOR_TOPIC_ROOT}/status`,
+  `${COLLECTOR_TOPIC_ROOT}/diagnostics/response`,
+] as const;
+
+export type ParsedCollectorTopic =
+  | { kind: 'telemetry' | 'deviceStatus'; plantCode: string; deviceCode: string }
+  | { kind: 'collectorStatus' | 'diagnostics' };
+
+/** Parses a topic of the collector namespace. Returns null for anything else. */
+export function parseCollectorTopic(topic: string): ParsedCollectorTopic | null {
+  if (topic === collectorTopics.status) return { kind: 'collectorStatus' };
+  if (topic === collectorTopics.diagnosticsResponse) return { kind: 'diagnostics' };
+  const parts = topic.split('/');
+  if (parts.length !== 6 || `${parts[0]}/${parts[1]}/${parts[2]}` !== COLLECTOR_TOPIC_ROOT) return null;
+  const [plantCode, deviceCode, leaf] = [parts[3]!, parts[4]!, parts[5]];
+  if (![plantCode, deviceCode].every((p) => p.length >= 2 && p.length <= 64 && CODE_PATTERN.test(p))) return null;
+  if (leaf === 'telemetry') return { kind: 'telemetry', plantCode, deviceCode };
+  if (leaf === 'status') return { kind: 'deviceStatus', plantCode, deviceCode };
+  return null;
+}
+
+/** Equipment link state of a PLATFORM device as seen by the collector. */
+export const collectorDeviceStatusSchema = z.object({
+  state: z.enum(['online', 'offline']),
+  ts: z.iso.datetime({ offset: true }),
+  /** Why the link is down, e.g. TCP_CONNECT_REFUSED (a DIAGNOSTIC_ERROR_CODES key or another code). */
+  reason: z.string().regex(/^[A-Z][A-Z0-9_]{1,63}$/).optional(),
+});
+export type CollectorDeviceStatus = z.infer<typeof collectorDeviceStatusSchema>;
+
+/** GET /api/v1/collector/status: what the platform last heard from its collector. */
+export interface CollectorStatusDto {
+  state: 'online' | 'offline' | 'unknown';
+  since: string | null;
+  version: string | null;
+}
+
+export const collectorStatusSchema = z.object({
+  state: z.enum(['online', 'offline']),
+  ts: z.iso.datetime({ offset: true }).optional(),
+  /** Collector software version. */
+  version: z.string().trim().max(64).optional(),
+});
+export type CollectorStatus = z.infer<typeof collectorStatusSchema>;
+
 /** ISO-8601 timestamp with an explicit offset ("Z" or "+05:30"); converted to UTC by the backend. */
 export const isoTimestampSchema = z.iso.datetime({ offset: true, message: 'Must be an ISO-8601 timestamp with offset' });
 

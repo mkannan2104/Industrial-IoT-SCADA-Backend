@@ -9,6 +9,7 @@ export function unitConfig(overrides: Record<string, string> = {}): AppConfig {
     MQTT_URL: 'mqtt://127.0.0.1:1',
     MQTT_SERVICE_USERNAME: 'svc',
     MQTT_SERVICE_PASSWORD: 'unit-test-mqtt-password',
+    COLLECTOR_PASSWORD: 'unit-test-collector-password-0123',
     REALTIME_FLUSH_INTERVAL_MS: '1000',
     CORS_ORIGINS: 'http://console.test',
     ...overrides,

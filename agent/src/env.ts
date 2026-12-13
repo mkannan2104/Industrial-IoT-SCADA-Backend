@@ -6,7 +6,7 @@ import { z } from 'zod';
 
 export const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace'] as const;
 
-const url = (label: string, protocols: readonly string[]) =>
+export const url = (label: string, protocols: readonly string[]) =>
   z
     .string({ error: `${label} is required` })
     .trim()
@@ -38,15 +38,15 @@ export interface AgentConfig {
 export class EnvError extends Error {
   readonly issues: string[];
 
-  constructor(issues: string[]) {
-    super(`Invalid agent configuration:\n${issues.map((i) => `  - ${i}`).join('\n')}`);
+  constructor(issues: string[], subject = 'agent') {
+    super(`Invalid ${subject} configuration:\n${issues.map((i) => `  - ${i}`).join('\n')}`);
     this.name = 'EnvError';
     this.issues = issues;
   }
 }
 
 /** Empty variables (as produced by `${VAR:-}` in Compose) count as unset. */
-function withoutEmpty(source: Record<string, string | undefined>): Record<string, string | undefined> {
+export function withoutEmpty(source: Record<string, string | undefined>): Record<string, string | undefined> {
   return Object.fromEntries(Object.entries(source).filter(([, v]) => v !== undefined && v !== ''));
 }
 
@@ -69,15 +69,16 @@ export function parseAgentConfig(source: Record<string, string | undefined>): Ag
 
 /**
  * Loads a local .env (current directory, then the repository root) without overriding variables that are already
- * set; only INDUSTRIX_* keys are taken. Optional: in containers the variables come from the environment.
+ * set; only keys with one of `prefixes` (default INDUSTRIX_) are taken. Optional: in containers the variables come
+ * from the environment.
  */
-export function loadDotEnv(directories: readonly string[], env: NodeJS.ProcessEnv = process.env): string[] {
+export function loadDotEnv(directories: readonly string[], env: NodeJS.ProcessEnv = process.env, prefixes: readonly string[] = ['INDUSTRIX_']): string[] {
   const loaded: string[] = [];
   for (const dir of directories) {
     const file = resolve(dir, '.env');
     if (!existsSync(file)) continue;
     for (const [key, value] of Object.entries(parseEnv(readFileSync(file, 'utf8')))) {
-      if (key.startsWith('INDUSTRIX_') && env[key] === undefined) env[key] = value;
+      if (prefixes.some((p) => key.startsWith(p)) && env[key] === undefined) env[key] = value;
     }
     loaded.push(file);
   }

@@ -10,6 +10,7 @@ export const IDS = {
   otherTag: '7a2b8c63-7b2f-4d1d-8b54-1c2c1a7b2d12',
 };
 
+/** RS-485 meter read by the platform collector (the default collection): no credentials. */
 export const rtuDevice: DeviceDto = {
   id: IDS.device,
   code: 'EM-01',
@@ -21,6 +22,7 @@ export const rtuDevice: DeviceDto = {
   model: null,
   serialNumber: null,
   protocolConfig: { serialPort: '/dev/ttyUSB0', baudRate: 19200, dataBits: 8, parity: 'even', stopBits: 1, slaveId: 3, timeoutMs: 1000 },
+  collection: 'PLATFORM',
   plant: { id: IDS.plant, code: 'PLANT-A', name: 'Plant A' },
   status: 'ONLINE',
   lastSeenAt: '2026-12-10T10:00:00Z',
@@ -28,7 +30,7 @@ export const rtuDevice: DeviceDto = {
   offlineTimeoutSeconds: null,
   effectiveOfflineTimeoutSeconds: 60,
   metadata: {},
-  credentialsIssuedAt: '2026-12-01T00:00:00Z',
+  credentialsIssuedAt: null,
   isActive: true,
   tagCount: 0,
   createdAt: '2026-12-01T00:00:00Z',
@@ -45,11 +47,15 @@ export const plcDevice: DeviceDto = {
   protocolConfig: { endpointUrl: 'opc.tcp://192.168.1.30:4840', securityMode: 'None', securityPolicy: 'None', authentication: 'anonymous', timeoutMs: 5000 },
 };
 
+/** The same meter served by a remote agent with its own MQTT credentials. */
+export const agentDevice: DeviceDto = { ...rtuDevice, collection: 'REMOTE_AGENT', credentialsIssuedAt: '2026-12-01T00:00:00Z' };
+
 export function connectionTest(patch: Partial<ConnectionTestDto> = {}): ConnectionTestDto {
   return {
     id: IDS.test,
     plantId: IDS.plant,
     device: { id: IDS.device, code: 'EM-01' },
+    executedBy: 'COLLECTOR',
     protocol: 'MODBUS_RTU',
     config: rtuDevice.protocolConfig,
     target: 'Tag voltage · Holding register 0 · uint16 · × 0.1',
@@ -111,6 +117,7 @@ export function deviceConfig(patch: Partial<DeviceConfigDto> = {}): DeviceConfig
     plantCode: 'PLANT-A',
     deviceCode: 'EM-01',
     name: 'Main meter',
+    collection: 'PLATFORM',
     type: 'ENERGY_METER',
     protocol: 'MODBUS_RTU',
     protocolConfig: rtuDevice.protocolConfig,

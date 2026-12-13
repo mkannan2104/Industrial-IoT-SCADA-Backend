@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Plus } from 'lucide-react';
 import type { DeviceCredentials, DeviceDto } from '@industrix/contracts';
+import { Badge } from '@/components/ui/status-badge';
 import { PageContainer, PageHeader } from '@/components/layout/page';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -19,10 +20,11 @@ import { usePlantRooms } from '@/hooks/use-realtime';
 import { useCan } from '@/hooks/use-session';
 import { api } from '@/lib/api';
 import { qk } from '@/lib/query-keys';
-import { ACTIVE_FILTER, CONNECTIVITY_FILTER, DEVICE_TYPE_LABELS, PROTOCOL_LABELS, optionsOf } from '../shared/labels';
+import { ACTIVE_FILTER, CONNECTIVITY_FILTER, DATA_COLLECTION_LABELS, DEVICE_TYPE_LABELS, PROTOCOL_LABELS, optionsOf } from '../shared/labels';
 import { LastSeen } from '../shared/last-seen';
 import { usePlantOptions } from '../shared/options';
 import { useListState } from '../shared/use-list-state';
+import { CollectorStatusBadge } from './collector-status';
 import { CredentialsDialog } from './credentials-dialog';
 import { DeviceFormModal } from './device-form';
 
@@ -40,7 +42,8 @@ export function DevicesList() {
     <PageContainer>
       <PageHeader
         title="Devices"
-        description="PLCs, energy meters and sensors. Each device is its own MQTT client; connectivity follows the telemetry it delivers."
+        description="PLCs, energy meters and sensors. The platform collector reads them directly, or a remote agent publishes for equipment the server cannot reach; connectivity follows the data delivered."
+        meta={<CollectorStatusBadge />}
         actions={canManage && <Button variant="primary" icon={<Plus className="size-3.5" />} onClick={() => setCreating(true)}>Add device</Button>}
       />
       <Card bodyClassName="p-0">
@@ -48,6 +51,7 @@ export function DevicesList() {
           <SearchInput value={params.search ?? ''} onChange={(v) => setFilter('search', v)} placeholder="Search code, name, serial" />
           <Select aria-label="Plant" placeholder="All plants" options={plants.options} value={(params.plantId as string) ?? ''} onChange={(e) => setFilter('plantId', e.target.value)} />
           <Select aria-label="Protocol" placeholder="All protocols" options={optionsOf(PROTOCOL_LABELS)} value={(params.protocol as string) ?? ''} onChange={(e) => setFilter('protocol', e.target.value)} />
+          <Select aria-label="Data collection" placeholder="Any collection" options={optionsOf(DATA_COLLECTION_LABELS)} value={(params.collection as string) ?? ''} onChange={(e) => setFilter('collection', e.target.value)} />
           <Select aria-label="Type" placeholder="All types" options={optionsOf(DEVICE_TYPE_LABELS)} value={(params.type as string) ?? ''} onChange={(e) => setFilter('type', e.target.value)} />
           <Select aria-label="Connectivity" placeholder="Any connectivity" options={CONNECTIVITY_FILTER} value={(params.status as string) ?? ''} onChange={(e) => setFilter('status', e.target.value)} />
           <Select aria-label="State" placeholder="All states" options={ACTIVE_FILTER} value={(params.isActive as string) ?? ''} onChange={(e) => setFilter('isActive', e.target.value)} />
@@ -66,7 +70,7 @@ export function DevicesList() {
             empty={
               <EmptyState
                 title="No devices found"
-                description={canManage ? 'Add a device to a plant to issue its MQTT credentials, then define its tags.' : 'No devices match these filters.'}
+                description={canManage ? 'Add a device to a plant and test its connection, then define its tags.' : 'No devices match these filters.'}
                 action={canManage && <Button variant="primary" onClick={() => setCreating(true)}>Add device</Button>}
               />
             }
@@ -75,6 +79,11 @@ export function DevicesList() {
               { key: 'name', header: 'Name', sortKey: 'name', cell: (d) => <span className="font-medium">{d.name}</span> },
               { key: 'type', header: 'Type', cell: (d) => DEVICE_TYPE_LABELS[d.type] },
               { key: 'protocol', header: 'Protocol', cell: (d) => PROTOCOL_LABELS[d.protocol] },
+              {
+                key: 'collection',
+                header: 'Collection',
+                cell: (d) => <Badge tone={d.collection === 'PLATFORM' ? 'info' : 'accent'} dot={false}>{d.collection === 'PLATFORM' ? 'Platform' : 'Remote agent'}</Badge>,
+              },
               { key: 'plant', header: 'Plant', cell: (d) => d.plant.name },
               { key: 'status', header: 'Connectivity', cell: (d) => <StatusBadge kind="connectivity" value={d.status} /> },
               { key: 'seen', header: 'Last seen', sortKey: 'lastSeenAt', cell: (d) => <LastSeen at={d.lastSeenAt} /> },
@@ -90,7 +99,10 @@ export function DevicesList() {
           open={creating}
           onOpenChange={setCreating}
           defaultPlantId={params.plantId as string | undefined}
-          onCreated={(r) => setIssued({ device: r.device, credentials: r.credentials })}
+          onCreated={(r) => {
+            // Only remote-agent devices get credentials; platform-collected devices need none.
+            if (r.credentials) setIssued({ device: r.device, credentials: r.credentials });
+          }}
         />
       )}
       <CredentialsDialog credentials={issued?.credentials ?? null} device={issued?.device ?? null} onClose={() => setIssued(null)} />

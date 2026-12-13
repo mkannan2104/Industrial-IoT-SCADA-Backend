@@ -1,10 +1,12 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
+  changeCollectionSchema,
   createDeviceSchema,
   idParamSchema,
   listDevicesQuerySchema,
   updateDeviceSchema,
+  type ChangeCollectionInput,
   type CreateDeviceInput,
   type ListDevicesQuery,
   type UpdateDeviceInput,
@@ -29,7 +31,10 @@ export class DevicesController {
 
   @Roles('ADMIN')
   @Post()
-  @ApiOperation({ summary: 'Register a device (PLC, energy meter, sensor). The response contains its MQTT credentials exactly once.' })
+  @ApiOperation({
+    summary:
+      'Register a device (PLC, energy meter, sensor). Read by the platform collector by default; a REMOTE_AGENT device gets MQTT credentials, returned exactly once.',
+  })
   async create(@Body({ schema: createDeviceSchema }) body: CreateDeviceInput, @CurrentUser() actor: AuthenticatedUser, @ReqMeta() meta: RequestMeta) {
     return { data: await this.devices.create(body, actor, meta) };
   }
@@ -51,9 +56,25 @@ export class DevicesController {
   }
 
   @Roles('ADMIN')
+  @Post(':id/collection')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Switch who reads the device. To REMOTE_AGENT: credentials are issued (returned once). To PLATFORM: the broker client and secret are revoked. 409 COLLECTION_UNCHANGED for the current mode.',
+  })
+  async changeCollection(
+    @Param('id', { schema: idParamSchema }) id: string,
+    @Body({ schema: changeCollectionSchema }) body: ChangeCollectionInput,
+    @CurrentUser() actor: AuthenticatedUser,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    return { data: await this.devices.changeCollection(id, body, actor, meta) };
+  }
+
+  @Roles('ADMIN')
   @Post(':id/rotate-credentials')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Issue a new device secret (returned once); the old one stops working immediately' })
+  @ApiOperation({ summary: 'Issue a new secret to a remote-agent device (returned once); the old one stops working immediately' })
   async rotate(@Param('id', { schema: idParamSchema }) id: string, @CurrentUser() actor: AuthenticatedUser, @ReqMeta() meta: RequestMeta) {
     return { data: await this.devices.rotateCredentials(id, actor, meta) };
   }

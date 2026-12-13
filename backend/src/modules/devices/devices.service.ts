@@ -5,10 +5,12 @@ import {
   protocolSupportedByType,
   sameSourceFamily,
   topics,
+  type ChangeCollectionInput,
   type CreateDeviceInput,
   type DeviceCredentials,
   type DeviceDto,
   type DeviceProtocol,
+  type DeviceSaveResult,
   type DeviceWithCredentials,
   type ListDevicesQuery,
   type Paginated,
@@ -76,6 +78,17 @@ async function assertBusConsistent(
   }
 }
 
+/**
+ * Device codes are MQTT usernames of remote-agent devices; they must never collide with the platform's own broker
+ * accounts (provisioning a device would otherwise take over the account).
+ */
+function assertCodeNotReserved(code: string, config: AppConfig): void {
+  const reserved = [config.mqtt.username, config.collector.username].map((u) => u.toLowerCase());
+  if (reserved.includes(code.toLowerCase())) {
+    throw Errors.validation('This code is reserved', [{ path: 'code', message: 'Reserved for a platform service account; choose another code' }]);
+  }
+}
+
 const deviceInclude = {
   plant: { select: { id: true, code: true, name: true } },
   _count: { select: { tags: true } },
@@ -107,6 +120,7 @@ export class DevicesService {
     model: d.model,
     serialNumber: d.serialNumber,
     protocolConfig: primitiveRecord(d.protocolConfig),
+    collection: d.collection,
     plant: d.plant,
     status: d.status,
     isActive: d.isActive,
@@ -115,7 +129,7 @@ export class DevicesService {
     offlineTimeoutSeconds: d.offlineTimeoutSeconds,
     effectiveOfflineTimeoutSeconds: d.offlineTimeoutSeconds ?? this.config.health.defaultOfflineTimeoutSeconds,
     metadata: { ...stringRecord(d.metadata), ...reportedAsMetadata(d.reported) },
-    credentialsIssuedAt: d.credentialsIssuedAt.toISOString(),
+    credentialsIssuedAt: iso(d.credentialsIssuedAt),
     tagCount: d._count.tags,
     createdAt: d.createdAt.toISOString(),
     updatedAt: d.updatedAt.toISOString(),
@@ -126,6 +140,7 @@ export class DevicesService {
       plantId: this.access.scope(user, q.plantId),
       type: q.type,
       protocol: q.protocol,
+      collection: q.collection,
       status: q.status,
       isActive: q.isActive,
       ...(q.search
@@ -147,15 +162,21 @@ export class DevicesService {
     return this.toDto(d);
   }
 
-  async create(input: CreateDeviceInput, actor: AuthenticatedUser, meta: RequestMeta): Promise<DeviceWithCredentials> {
+  /**
+   * Registers a device. PLATFORM devices (the default) are read by the platform collector and get no broker
+   * identity; REMOTE_AGENT devices get their own broker client, and their credentials are returned exactly once.
+   */
+  async create(input: CreateDeviceInput, actor: AuthenticatedUser, meta: RequestMeta): Promise<DeviceSaveResult> {
     const plant = await this.prisma.plant.findUnique({ where: { id: input.plantId } });
     if (!plant) throw Errors.validation('Plant does not exist', [{ path: 'plantId', message: 'Unknown plant' }]);
     if (!plant.isActive) throw Errors.conflict('Devices cannot be registered on an inactive plant');
+    assertCodeNotReserved(input.code, this.config);
     assertProtocolForType(input.type, input.protocol);
     const protocolConfig = normalizeProtocolConfig(input.protocol, input.protocolConfig);
 
-    const secret = generateSecret(32);
-    const issuedAt = new Date();
+    const remote = input.collection === 'REMOTE_AGENT';
+    const secret = remote ? generateSecret(32) : null;
+    const issuedAt = remote ? new Date() : null;
     try {
       const device = await this.prisma.$transaction(async (tx) => {
         await assertBusConsistent(tx, { plantId: plant.id, protocol: input.protocol, config: protocolConfig });
@@ -171,9 +192,10 @@ export class DevicesService {
             model: input.model,
             serialNumber: input.serialNumber,
             protocolConfig,
+            collection: input.collection,
             offlineTimeoutSeconds: input.offlineTimeoutSeconds,
             metadata: input.metadata,
-            secretHash: sha256(secret),
+            secretHash: secret === null ? null : sha256(secret),
             credentialsIssuedAt: issuedAt,
           },
           include: deviceInclude,
@@ -186,16 +208,26 @@ export class DevicesService {
             plantId: created.plantId,
             actorId: actor.id,
             meta,
-            details: { code: input.code, name: input.name, type: input.type, protocol: input.protocol, plantCode: plant.code },
+            details: {
+              code: input.code,
+              name: input.name,
+              type: input.type,
+              protocol: input.protocol,
+              collection: input.collection,
+              plantCode: plant.code,
+            },
           },
           tx,
         );
         // Provision last: if the broker refuses, the transaction rolls back and nothing is persisted.
-        await this.provision(() => this.broker.ensureDevice(plant.code, input.code, secret));
+        if (secret !== null) await this.provision(() => this.broker.ensureDevice(plant.code, input.code, secret));
         return created;
       }, TX_OPTIONS);
       this.events.emit('config.changed', { entity: 'DEVICE', id: device.id, plantId: device.plantId, deviceId: device.id });
-      return { device: this.toDto(device), credentials: this.credentials(plant.code, input.code, secret, issuedAt) };
+      return {
+        device: this.toDto(device),
+        credentials: secret !== null && issuedAt !== null ? this.credentials(plant.code, input.code, secret, issuedAt) : null,
+      };
     } catch (err) {
       if (isUniqueViolation(err)) throw Errors.conflict('A device with this code already exists', [{ path: 'code', message: 'Already in use' }]);
       throw err;
@@ -239,14 +271,23 @@ export class DevicesService {
     return this.get(actor, id);
   }
 
-  /** Issues a new secret. The previous secret stops working immediately on the broker and over HTTP. */
+  /**
+   * Issues a new secret to a remote-agent device. The previous secret stops working immediately on the broker and
+   * over HTTP. Devices read by the platform have no credentials (409 NOT_REMOTE_AGENT).
+   */
   async rotateCredentials(id: string, actor: AuthenticatedUser, meta: RequestMeta): Promise<DeviceWithCredentials> {
     const device = await this.prisma.device.findUnique({ where: { id }, include: { plant: true } });
     if (!device) throw Errors.notFound('Device');
+    if (device.collection !== 'REMOTE_AGENT') throw notRemoteAgent(device.code);
     const secret = generateSecret(32);
     const issuedAt = new Date();
     await this.prisma.$transaction(async (tx) => {
-      await tx.device.update({ where: { id }, data: { secretHash: sha256(secret), credentialsIssuedAt: issuedAt } });
+      // Conditional on the mode, so a concurrent switch to PLATFORM cannot be undone by this rotation.
+      const updated = await tx.device.updateMany({
+        where: { id, collection: 'REMOTE_AGENT' },
+        data: { secretHash: sha256(secret), credentialsIssuedAt: issuedAt },
+      });
+      if (updated.count === 0) throw notRemoteAgent(device.code);
       await this.audit.record(
         { action: 'DEVICE_CREDENTIALS_ROTATED', entityType: 'DEVICE', entityId: id, plantId: device.plantId, actorId: actor.id, meta },
         tx,
@@ -274,11 +315,63 @@ export class DevicesService {
           { action: isActive ? 'DEVICE_ACTIVATED' : 'DEVICE_DEACTIVATED', entityType: 'DEVICE', entityId: id, plantId: d.plantId, actorId: actor.id, meta },
           tx,
         );
-        await this.provision(() => this.broker.setEnabled(d.code, isActive));
+        // Only remote-agent devices have a broker client; the collector drops deactivated devices from its configuration.
+        if (d.collection === 'REMOTE_AGENT') await this.provision(() => this.broker.setEnabled(d.code, isActive));
       }, TX_OPTIONS);
       this.events.emit('config.changed', { entity: 'DEVICE', id, plantId: d.plantId, deviceId: id });
     }
     return this.get(actor, id);
+  }
+
+  /**
+   * Switches who reads the device.
+   *  PLATFORM → REMOTE_AGENT: issues credentials and the device's broker client (returned once).
+   *  REMOTE_AGENT → PLATFORM: deletes the broker client and role (live sessions are dropped) and the secret.
+   * Requesting the current mode is a conflict (409 COLLECTION_UNCHANGED): nothing is issued or revoked.
+   */
+  async changeCollection(id: string, input: ChangeCollectionInput, actor: AuthenticatedUser, meta: RequestMeta): Promise<DeviceSaveResult> {
+    const device = await this.prisma.device.findUnique({ where: { id }, include: { plant: true } });
+    if (!device) throw Errors.notFound('Device');
+    const target = input.collection;
+    const unchanged = () =>
+      new AppException(HttpStatus.CONFLICT, 'COLLECTION_UNCHANGED', `Device ${device.code} is already ${target === 'PLATFORM' ? 'read by the platform' : 'served by a remote agent'}`);
+    if (device.collection === target) throw unchanged();
+    if (target === 'REMOTE_AGENT') assertCodeNotReserved(device.code, this.config);
+
+    const secret = target === 'REMOTE_AGENT' ? generateSecret(32) : null;
+    const issuedAt = secret === null ? null : new Date();
+    await this.prisma.$transaction(async (tx) => {
+      // Conditional on the current mode: of two concurrent switches only one applies.
+      const updated = await tx.device.updateMany({
+        where: { id, collection: device.collection },
+        data: { collection: target, secretHash: secret === null ? null : sha256(secret), credentialsIssuedAt: issuedAt },
+      });
+      if (updated.count === 0) throw unchanged();
+      await this.audit.record(
+        {
+          action: 'DEVICE_COLLECTION_CHANGED',
+          entityType: 'DEVICE',
+          entityId: id,
+          plantId: device.plantId,
+          actorId: actor.id,
+          meta,
+          details: { code: device.code, from: device.collection, to: target },
+        },
+        tx,
+      );
+      if (secret !== null) {
+        await this.provision(() => this.broker.ensureDevice(device.plant.code, device.code, secret));
+        if (!device.isActive) await this.provision(() => this.broker.setEnabled(device.code, false));
+      } else {
+        // Deleting the client also disconnects a running agent; its old secret stops working everywhere.
+        await this.provision(() => this.broker.removeDevice(device.code));
+      }
+    }, TX_OPTIONS);
+    this.events.emit('config.changed', { entity: 'DEVICE', id, plantId: device.plantId, deviceId: id });
+    return {
+      device: await this.get(actor, id),
+      credentials: secret !== null && issuedAt !== null ? this.credentials(device.plant.code, device.code, secret, issuedAt) : null,
+    };
   }
 
   private credentials(plantCode: string, deviceCode: string, password: string, issuedAt: Date): DeviceCredentials {
@@ -296,6 +389,14 @@ export class DevicesService {
       throw err;
     }
   }
+}
+
+function notRemoteAgent(code: string): AppException {
+  return new AppException(
+    HttpStatus.CONFLICT,
+    'NOT_REMOTE_AGENT',
+    `Device ${code} is read by the platform and has no credentials; switch it to a remote agent to issue some`,
+  );
 }
 
 /** Values the device reports in heartbeats are surfaced as read-only metadata (prefixed "reported."). */

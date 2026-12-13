@@ -80,7 +80,7 @@ function AgentSetup({ credentials }: { credentials: DeviceCredentials }) {
 }
 
 /**
- * Shows freshly issued MQTT credentials. The password is only held by the caller's state while the dialog is open;
+ * Shows freshly issued MQTT credentials of a remote-agent device (creation, switch to Remote agent, rotation). The password is only held by the caller's state while the dialog is open;
  * closing it discards the secret for good (it is never written to the query cache). With the device, the dialog also
  * offers a connection test and the agent start-up environment.
  */
@@ -146,6 +146,7 @@ export function CredentialsDialog({ credentials, device, onClose }: { credential
             protocol: device.protocol,
             config: device.protocolConfig,
             device: device.code,
+            executedBy: device.collection === 'PLATFORM' ? 'COLLECTOR' : 'AGENT',
             target: defaultTarget?.success ? defaultTarget.label : undefined,
           }}
         />

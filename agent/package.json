@@ -4,9 +4,6 @@
   "private": true,
   "description": "INDUSTRIX device agent: reads one device's equipment (Modbus, OPC UA) read-only and publishes it over MQTT",
   "type": "module",
-  "bin": {
-    "industrix-agent": "./dist/main.js"
-  },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "start": "node dist/main.js",
